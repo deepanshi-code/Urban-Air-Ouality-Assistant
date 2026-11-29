@@ -1,0 +1,218 @@
+"""
+Strict input validation for every API boundary.
+
+Design rules:
+- Allow-list fields and enum values; silently drop unknown keys.
+- Bound every string length and every number range.
+- Strip control characters so stored text cannot smuggle terminal/log escapes.
+- Raise ApiError(422) with a precise, human-readable message on invalid input.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from starlette.requests import Request
+
+from backend.errors import ApiError
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+COMMUTE_MODES = ("car", "metro", "bike_walk", "wfh")
+COOKING_FUELS = ("gas", "induction", "electric_hood", "biomass")
+HOME_TYPES = ("apartment", "house")
+BUDGET_TIERS = ("low", "moderate", "flexible")
+PURIFIER_MODES = ("none", "diy_box", "hepa_13")
+WINDOW_HABITS = ("always_open", "sealed_peak", "smart_window")
+MASK_TYPES = ("none", "surgical", "n95")
+REPORT_TYPES = ("Leaf / Waste Burning", "Traffic Bottleneck", "Construction Dust", "Clean-Air Pocket")
+SEVERITIES = ("High", "Medium", "Low")
+CHAT_ROLES = ("user", "assistant")
+
+MAX_MESSAGE_CHARS = 1000
+MAX_HISTORY_TURNS = 8
+MAX_HISTORY_CHARS = 2000
+
+
+def clean_text(value: Any, field: str, max_len: int, *, required: bool = False, default: str = "") -> str:
+    """Coerce to a trimmed, control-character-free string bounded by max_len."""
+    if value is None:
+        value = ""
+    if not isinstance(value, (str, int, float)):
+        raise ApiError(422, "invalid_field", f"'{field}' must be text.")
+    text = _CONTROL_CHARS.sub("", str(value)).strip()
+    if required and not text:
+        raise ApiError(422, "missing_field", f"'{field}' is required.")
+    if len(text) > max_len:
+        raise ApiError(422, "field_too_long", f"'{field}' must be at most {max_len} characters.")
+    return text or default
+
+
+def parse_float(value: Any, field: str, lo: float, hi: float) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        raise ApiError(422, "invalid_number", f"'{field}' must be a number.") from None
+    if not math.isfinite(num) or not lo <= num <= hi:
+        raise ApiError(422, "out_of_range", f"'{field}' must be between {lo} and {hi}.")
+    return num
+
+
+def parse_enum(value: Any, field: str, allowed: tuple[str, ...], default: str) -> str:
+    if value is None or value == "":
+        return default
+    if value not in allowed:
+        raise ApiError(422, "invalid_choice", f"'{field}' must be one of: {', '.join(allowed)}.")
+    return str(value)
+
+
+def parse_bool(value: Any, field: str, default: bool) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    raise ApiError(422, "invalid_field", f"'{field}' must be true or false.")
+
+
+@dataclass(frozen=True)
+class LocationQuery:
+    city: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+    country: str | None = None
+
+    @property
+    def cache_key(self) -> str:
+        if self.lat is not None and self.lon is not None:
+            return f"geo:{self.lat:.2f},{self.lon:.2f}"
+        return f"city:{(self.city or '').lower()}"
+
+
+def parse_location(raw: Mapping[str, Any] | None) -> LocationQuery:
+    """Validate a location from query params or a JSON body; lat/lon must come as a pair."""
+    raw = raw or {}
+    if not isinstance(raw, Mapping):
+        raise ApiError(422, "invalid_field", "'location' must be an object.")
+    city = clean_text(raw.get("city"), "city", 100) or None
+    country = clean_text(raw.get("country"), "country", 100) or None
+    lat = parse_float(raw.get("lat"), "lat", -90.0, 90.0)
+    lon = parse_float(raw.get("lon"), "lon", -180.0, 180.0)
+    if (lat is None) != (lon is None):
+        raise ApiError(422, "invalid_location", "Provide both 'lat' and 'lon', or neither.")
+    return LocationQuery(city=city, lat=lat, lon=lon, country=country)
+
+
+def validate_profile(raw: Any) -> dict[str, Any]:
+    """Return a fully-typed household profile containing only allow-listed keys."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        raise ApiError(422, "invalid_field", "'profile' must be an object.")
+    out: dict[str, Any] = {}
+    if "household_name" in raw:
+        out["household_name"] = clean_text(raw["household_name"], "household_name", 60, default="My Household")
+    if "household_size" in raw:
+        size = parse_float(raw["household_size"], "household_size", 1, 20)
+        out["household_size"] = int(size) if size is not None else 1
+    for key in ("has_children", "has_elderly", "has_asthma", "has_purifier"):
+        if key in raw:
+            out[key] = parse_bool(raw[key], key, False)
+    enums = {
+        "commute_mode": COMMUTE_MODES,
+        "cooking_fuel": COOKING_FUELS,
+        "home_type": HOME_TYPES,
+        "budget_tier": BUDGET_TIERS,
+    }
+    for key, allowed in enums.items():
+        if key in raw:
+            out[key] = parse_enum(raw[key], key, allowed, allowed[0])
+    return out
+
+
+def validate_choices(raw: Any) -> dict[str, Any]:
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        raise ApiError(422, "invalid_field", "'choices' must be an object.")
+    hours = parse_float(raw.get("outdoor_hours"), "outdoor_hours", 0, 24)
+    return {
+        "cooking_fuel": parse_enum(raw.get("cooking_fuel"), "cooking_fuel", COOKING_FUELS, "gas"),
+        "purifier_mode": parse_enum(raw.get("purifier_mode"), "purifier_mode", PURIFIER_MODES, "none"),
+        "window_habit": parse_enum(raw.get("window_habit"), "window_habit", WINDOW_HABITS, "always_open"),
+        "mask_type": parse_enum(raw.get("mask_type"), "mask_type", MASK_TYPES, "none"),
+        "commute_mode": parse_enum(raw.get("commute_mode"), "commute_mode", COMMUTE_MODES, "car"),
+        "home_type": parse_enum(raw.get("home_type"), "home_type", HOME_TYPES, "apartment"),
+        "outdoor_hours": 2.0 if hours is None else hours,
+    }
+
+
+def validate_chat(body: Mapping[str, Any]) -> tuple[str, list[dict[str, str]]]:
+    message = clean_text(body.get("message"), "message", MAX_MESSAGE_CHARS, required=True)
+    raw_history = body.get("history") or []
+    if not isinstance(raw_history, list):
+        raise ApiError(422, "invalid_field", "'history' must be a list.")
+    history: list[dict[str, str]] = []
+    for turn in raw_history[-MAX_HISTORY_TURNS:]:
+        if not isinstance(turn, Mapping) or turn.get("role") not in CHAT_ROLES:
+            continue
+        content = _CONTROL_CHARS.sub("", str(turn.get("content", "")))[:MAX_HISTORY_CHARS].strip()
+        if content:
+            history.append({"role": str(turn["role"]), "content": content})
+    return message, history
+
+
+def validate_report(body: Mapping[str, Any]) -> dict[str, str]:
+    return {
+        "city": clean_text(body.get("city"), "city", 100, default="New Delhi"),
+        "neighborhood": clean_text(body.get("neighborhood"), "neighborhood", 80, default="Central Block"),
+        "report_type": parse_enum(body.get("report_type"), "report_type", REPORT_TYPES, REPORT_TYPES[1]),
+        "severity": parse_enum(body.get("severity"), "severity", SEVERITIES, "Medium"),
+        "description": clean_text(body.get("description"), "description", 400, required=True),
+        "author": clean_text(body.get("author"), "author", 40, default="Community Member"),
+    }
+
+
+def validate_tracker_action(body: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "action_id": clean_text(body.get("action_id"), "action_id", 64, required=True),
+        "title": clean_text(body.get("title"), "title", 160, default="Clean-Air Action"),
+        "category": clean_text(body.get("category"), "category", 60, default="Daily Routine"),
+        "city": clean_text(body.get("city"), "city", 100, default="Unknown"),
+        "pm25_saved_ugm3": parse_float(body.get("pm25_saved_ugm3"), "pm25_saved_ugm3", 0, 1000) or 0.0,
+        "co2_saved_kg": parse_float(body.get("co2_saved_kg"), "co2_saved_kg", 0, 1000) or 0.0,
+    }
+
+
+def parse_client_id(value: str | None) -> str:
+    """Anonymous per-browser identifier (UUID). Scopes profile & tracker data per user."""
+    try:
+        return str(uuid.UUID(str(value)))
+    except (TypeError, ValueError):
+        raise ApiError(400, "invalid_client_id", "Missing or invalid X-Client-Id header (expected a UUID).") from None
+
+
+async def read_json(request: Request, max_bytes: int) -> dict[str, Any]:
+    """Read a JSON object body, enforcing a byte limit before and after reading."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > max_bytes:
+        raise ApiError(413, "payload_too_large", f"Request body must be under {max_bytes} bytes.")
+    body = await request.body()
+    if len(body) > max_bytes:
+        raise ApiError(413, "payload_too_large", f"Request body must be under {max_bytes} bytes.")
+    if not body:
+        return {}
+    try:
+        data = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise ApiError(400, "invalid_json", "Request body must be valid JSON.") from None
+    if not isinstance(data, dict):
+        raise ApiError(400, "invalid_json", "Request body must be a JSON object.")
+    return data

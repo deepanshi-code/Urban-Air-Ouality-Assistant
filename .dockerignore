@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+frontend/node_modules
+frontend/dist
+frontend/coverage
+backend/data/*.db
+tests
+.env
+*.md
+!README.md

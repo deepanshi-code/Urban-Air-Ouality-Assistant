@@ -1,0 +1,183 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens. Values are RGB channels so Tailwind opacity modifiers work (bg-accent/10).
+ * Neutral surfaces + a single blue accent. Blue is deliberately absent from the AQI scale,
+ * so colour on the page is reserved for air-quality severity.
+ * Text tokens meet WCAG AA (>= 4.5:1) on both canvas and surface in each theme.
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+    --canvas: 246 247 249;
+    --surface: 255 255 255;
+    --raised: 241 243 246;
+    --line: 228 231 236;
+    --line-strong: 206 211 219;
+    --ink: 16 22 34;
+    --ink-2: 52 61 76;
+    --muted: 88 98 114;
+    --accent: 37 99 235;
+    --accent-ink: 255 255 255;
+
+    --aqi-good: 21 128 61;
+    --aqi-moderate: 161 98 7;
+    --aqi-usg: 194 65 12;
+    --aqi-unhealthy: 185 28 28;
+    --aqi-very: 126 34 206;
+    --aqi-hazard: 136 19 55;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --canvas: 10 12 16;
+    --surface: 17 20 26;
+    --raised: 25 29 37;
+    --line: 37 42 52;
+    --line-strong: 56 63 76;
+    --ink: 236 238 242;
+    --ink-2: 200 205 214;
+    --muted: 150 158 172;
+    --accent: 116 166 255;
+    --accent-ink: 10 12 16;
+
+    --aqi-good: 74 222 128;
+    --aqi-moderate: 250 204 21;
+    --aqi-usg: 251 146 60;
+    --aqi-unhealthy: 248 113 113;
+    --aqi-very: 192 132 252;
+    --aqi-hazard: 251 113 133;
+  }
+
+  /* Before the app sets an explicit theme class, follow the OS setting (avoids a flash; no inline script needed under CSP). */
+  @media (prefers-color-scheme: dark) {
+    :root:not(.light) {
+      color-scheme: dark;
+      --canvas: 10 12 16;
+      --surface: 17 20 26;
+      --raised: 25 29 37;
+      --line: 37 42 52;
+      --line-strong: 56 63 76;
+      --ink: 236 238 242;
+      --ink-2: 200 205 214;
+      --muted: 150 158 172;
+      --accent: 116 166 255;
+      --accent-ink: 10 12 16;
+
+      --aqi-good: 74 222 128;
+      --aqi-moderate: 250 204 21;
+      --aqi-usg: 251 146 60;
+      --aqi-unhealthy: 248 113 113;
+      --aqi-very: 192 132 252;
+      --aqi-hazard: 251 113 133;
+    }
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-canvas text-ink antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /* Visible keyboard focus on every interactive element (WCAG 2.4.7). */
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+  }
+  main:focus-visible {
+    outline: none;
+  }
+}
+
+@layer components {
+  /* Surfaces */
+  .card {
+    @apply bg-surface border border-line rounded-card shadow-card;
+  }
+  .glass-panel {
+    @apply bg-surface/85 backdrop-blur-md border-line;
+  }
+
+  /* Typography helpers */
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.06em] text-muted;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Buttons */
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply btn bg-accent text-accent-ink hover:bg-accent/90;
+  }
+  .btn-secondary {
+    @apply btn bg-surface text-ink border border-line hover:bg-raised;
+  }
+  .btn-ghost {
+    @apply btn text-ink-2 hover:bg-raised hover:text-ink;
+  }
+  .btn-icon {
+    @apply inline-flex items-center justify-center w-9 h-9 rounded-lg text-ink-2 border border-line bg-surface hover:bg-raised hover:text-ink transition-colors;
+  }
+
+  /* Form controls */
+  .input {
+    @apply w-full h-9 px-3 rounded-lg bg-surface border border-line text-sm text-ink placeholder:text-muted transition-colors hover:border-line-strong focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25;
+  }
+  textarea.input {
+    @apply h-auto py-2;
+  }
+
+  /* Chips & badges */
+  .chip {
+    @apply inline-flex items-center h-7 px-2.5 rounded-full text-xs font-medium border border-line text-ink-2 bg-surface hover:bg-raised transition-colors shrink-0;
+  }
+  .chip[aria-pressed='true'] {
+    @apply bg-ink text-surface border-ink hover:bg-ink;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 h-5 px-2 rounded-full text-[11px] font-semibold;
+  }
+}
+
+/* Subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--line-strong));
+  border-radius: 9999px;
+}
+
+/* Honour the user's reduced-motion preference (WCAG 2.3.3). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
