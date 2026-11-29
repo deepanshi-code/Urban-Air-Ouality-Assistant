@@ -183,7 +183,8 @@ def _local_nlg_response(
 @lru_cache(maxsize=4)
 def _get_client(api_key: str | None, use_vertex: bool, project: str | None, location: str) -> genai.Client:
     if api_key:
-        return genai.Client(api_key=api_key)
+        # v1beta serves every current Gemini model and the -latest aliases; the SDK default (v1) does not.
+        return genai.Client(api_key=api_key, http_options=types.HttpOptions(api_version="v1beta"))
     return genai.Client(vertexai=True, project=project, location=location)
 
 
@@ -259,11 +260,12 @@ async def generate_assistant_response(
 
 
 FALLBACK_MODEL = "gemini-flash-latest"
+_FALLBACK_CHAIN = ("gemini-2.5-flash", FALLBACK_MODEL)
 
 
 def candidate_models(configured: str) -> list[str]:
-    """Configured model first, then Google's always-current Flash alias (guards against model retirement)."""
-    return [configured] if configured == FALLBACK_MODEL else [configured, FALLBACK_MODEL]
+    """Configured model first, then stable fallbacks (guards against model retirement), without duplicates."""
+    return list(dict.fromkeys((configured, *_FALLBACK_CHAIN)))
 
 
 def _is_model_unavailable(exc: Exception) -> bool:
