@@ -13,7 +13,9 @@ def test_health_reports_features(client: TestClient) -> None:
     body = client.get("/api/health").json()
     assert body["status"] == "ok"
     assert body["ml_model_ready"] is True
-    assert body["genai"] == {"enabled": False, "model": "gemini-2.5-flash"}
+    assert body["genai"]["enabled"] is False
+    assert body["genai"]["model"] == "gemini-2.5-flash"
+    assert set(body["genai"]["last_call"]) == {"state", "reason", "model", "checked_at"}
 
 
 def test_air_quality_by_city_and_coordinates(client: TestClient) -> None:

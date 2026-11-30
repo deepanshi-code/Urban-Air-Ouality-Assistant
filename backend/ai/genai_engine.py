@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
 
@@ -180,6 +182,40 @@ def _local_nlg_response(
     }
 
 
+@dataclass
+class GenAIStatus:
+    """Outcome of the most recent Gemini call. `reason` is a category, never a raw error message."""
+
+    state: str = "not_yet_called"  # ok | degraded | not_yet_called
+    reason: str | None = None  # auth | quota | model_not_found | timeout | empty_response | unknown
+    model: str | None = None
+    checked_at: str | None = None
+
+
+_status = GenAIStatus()
+
+
+def classify_error(exc: Exception) -> str:
+    """Map an SDK error to a safe, coarse category suitable for a public health endpoint."""
+    text = str(exc).upper()
+    if _is_model_unavailable(exc):
+        return "model_not_found"
+    if any(k in text for k in ("401", "403", "API_KEY", "API KEY", "PERMISSION_DENIED", "UNAUTHENTICATED")):
+        return "auth"
+    if "429" in text or "RESOURCE_EXHAUSTED" in text or "QUOTA" in text:
+        return "quota"
+    return "unknown"
+
+
+def _record(state: str, reason: str | None = None, model: str | None = None) -> None:
+    global _status
+    _status = GenAIStatus(state=state, reason=reason, model=model, checked_at=datetime.now(UTC).isoformat(timespec="seconds"))
+
+
+def genai_status() -> dict[str, Any]:
+    return asdict(_status)
+
+
 @lru_cache(maxsize=4)
 def _get_client(api_key: str | None, use_vertex: bool, project: str | None, location: str) -> genai.Client:
     if api_key:
@@ -238,17 +274,21 @@ async def generate_assistant_response(
             text = (response.text or "").strip()
         except TimeoutError:
             logger.warning("Gemini (%s) timed out after %.0fs; using local engine.", model, settings.genai_timeout_seconds)
+            _record("degraded", "timeout", model)
             return local_result
         except Exception as exc:  # SDK raises several error types; never fail the user request.
             # The API key travels in a request header, so it never appears in SDK error messages.
             logger.warning("Gemini (%s) request failed (%s: %s).", model, type(exc).__name__, str(exc)[:300])
+            _record("degraded", classify_error(exc), model)
             if _is_model_unavailable(exc):
                 continue  # retired / unknown model name: try the next candidate
             return local_result
 
         if not text:
             logger.info("Gemini (%s) returned no text (possibly safety-blocked); using local engine.", model)
+            _record("degraded", "empty_response", model)
             return local_result
+        _record("ok", None, model)
         return {
             **local_result,
             "engine": f"Google Gemini ({model}) grounded on live telemetry + ML forecast",

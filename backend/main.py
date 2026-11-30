@@ -23,7 +23,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from backend.ai.genai_engine import generate_assistant_response
+from backend.ai.genai_engine import genai_status, generate_assistant_response
 from backend.ai.ml_model import ml_engine
 from backend.config import APP_VERSION, get_settings
 from backend.errors import ApiError, api_error_handler, unhandled_error_handler
@@ -99,7 +99,7 @@ async def health_endpoint(_request: Request) -> JSONResponse:
             "version": APP_VERSION,
             "ml_model_ready": True,
             "ml_r2": ml_engine.metrics.r2_score,
-            "genai": {"enabled": settings.genai_enabled, "model": settings.gemini_model},
+            "genai": {"enabled": settings.genai_enabled, "model": settings.gemini_model, "last_call": genai_status()},
         }
     )
 

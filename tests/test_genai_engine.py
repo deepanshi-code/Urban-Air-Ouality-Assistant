@@ -135,3 +135,35 @@ def test_candidate_models() -> None:
 def test_api_key_client_uses_v1beta() -> None:
     client = genai_engine.get_genai_client(KEYED)
     assert client._api_client._http_options.api_version == "v1beta"
+
+
+@pytest.mark.parametrize(
+    ("message", "category"),
+    [
+        ("400 INVALID_ARGUMENT: API key not valid", "auth"),
+        ("403 PERMISSION_DENIED", "auth"),
+        ("429 RESOURCE_EXHAUSTED: quota exceeded", "quota"),
+        ("404 NOT_FOUND: models/x is not found", "model_not_found"),
+        ("socket closed", "unknown"),
+    ],
+)
+def test_classify_error(message: str, category: str) -> None:
+    assert genai_engine.classify_error(RuntimeError(message)) == category
+
+
+async def test_status_records_outcomes(delhi, monkeypatch) -> None:
+    async def quota():
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: _fake_client(quota))
+    await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
+    status = genai_engine.genai_status()
+    assert (status["state"], status["reason"]) == ("degraded", "quota")
+    assert "RESOURCE_EXHAUSTED" not in str(status)  # category only, never raw messages
+
+    async def ok():
+        return SimpleNamespace(text="Seal windows.")
+
+    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: _fake_client(ok))
+    await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
+    assert genai_engine.genai_status()["state"] == "ok"
