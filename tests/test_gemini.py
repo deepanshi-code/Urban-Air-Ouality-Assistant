@@ -147,3 +147,13 @@ async def test_timeout_status_records_type(delhi, monkeypatch) -> None:
 def test_vertex_client_creation() -> None:
     client = gemini.get_genai_client(Settings(use_vertex_ai=True, gcp_project="demo-project"))
     assert client is not None
+
+
+def test_thinking_disabled_only_for_25_flash() -> None:
+    from google.genai import types
+
+    base = types.GenerateContentConfig(temperature=0.4)
+    flash = gemini.config_for_model("gemini-2.5-flash", base)
+    assert flash.thinking_config is not None and flash.thinking_config.thinking_budget == 0
+    assert gemini.config_for_model("gemini-flash-latest", base).thinking_config is None
+    assert base.thinking_config is None  # original config is not mutated

@@ -140,6 +140,17 @@ def get_genai_client(settings: Settings) -> genai.Client | None:
     return _get_client(settings.gemini_api_key, settings.use_vertex_ai, settings.gcp_project, settings.gcp_location)
 
 
+def config_for_model(model: str, config: types.GenerateContentConfig) -> types.GenerateContentConfig:
+    """
+    Disable "thinking" on 2.5 Flash models: grounded advice doesn't need extended reasoning, and
+    thinking adds many seconds of latency (it caused timeouts on the free hosting tier).
+    Other models keep their defaults because not all of them accept a zero thinking budget.
+    """
+    if "2.5-flash" in model:
+        return config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_budget=0)})
+    return config
+
+
 def candidate_models(configured: str) -> list[str]:
     """Configured model first, then stable fallbacks (guards against model retirement), without duplicates."""
     return list(dict.fromkeys((configured, *_FALLBACK_CHAIN)))
@@ -170,7 +181,7 @@ async def generate_text(
         for attempt in range(2):
             try:
                 response = await asyncio.wait_for(
-                    client.aio.models.generate_content(model=model, contents=contents, config=config),
+                    client.aio.models.generate_content(model=model, contents=contents, config=config_for_model(model, config)),
                     timeout=settings.genai_timeout_seconds,
                 )
                 text = (response.text or "").strip()
