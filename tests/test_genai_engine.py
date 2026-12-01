@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.ai import genai_engine
+from backend.ai import gemini, genai_engine, prompts
 from backend.config import Settings
 from backend.services.impact_engine import DEFAULT_PROFILE
 
@@ -51,7 +51,7 @@ async def test_gemini_success_uses_model_text(delhi, monkeypatch) -> None:
         return SimpleNamespace(text="  1. Seal windows before 19:00.  ")
 
     fake = _fake_client(ok)
-    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: fake)
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: fake)
     history = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
     reply = await genai_engine.generate_assistant_response("What now?", delhi, {}, history=history, settings=KEYED)
 
@@ -72,14 +72,14 @@ async def test_gemini_failures_fall_back_to_local(delhi, monkeypatch, failure: s
             raise RuntimeError("quota exceeded")
         return SimpleNamespace(text=None)
 
-    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: _fake_client(behaviour))
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: _fake_client(behaviour))
     reply = await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
     assert reply["engine"].startswith("Local")
     assert reply["reply"]
 
 
 def test_system_instruction_is_grounded_and_injection_resistant(delhi) -> None:
-    text = genai_engine.build_system_instruction(delhi, {"has_asthma": True})
+    text = prompts.build_system_instruction(delhi, {"has_asthma": True})
     assert f"US AQI {delhi['current']['us_aqi']}" in text
     assert delhi["ml_forecast"]["safe_ventilation_window"]["start_label"] in text
     assert "asthma=True" in text
@@ -88,8 +88,8 @@ def test_system_instruction_is_grounded_and_injection_resistant(delhi) -> None:
 
 
 def test_client_selection() -> None:
-    assert genai_engine.get_genai_client(Settings()) is None
-    assert genai_engine.get_genai_client(KEYED) is not None
+    assert gemini.get_genai_client(Settings()) is None
+    assert gemini.get_genai_client(KEYED) is not None
     vertex = Settings(use_vertex_ai=True, gcp_project="demo-project")
     assert vertex.genai_enabled
     assert not dataclasses.replace(vertex, gcp_project=None).genai_enabled
@@ -106,10 +106,10 @@ async def test_retired_model_falls_back_to_latest_alias(delhi, monkeypatch) -> N
             return SimpleNamespace(text="Use the 13:00 window.")
 
     fake = SimpleNamespace(aio=SimpleNamespace(models=_Models()))
-    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: fake)
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: fake)
     reply = await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
-    assert calls == [KEYED.gemini_model, genai_engine.FALLBACK_MODEL]
-    assert genai_engine.FALLBACK_MODEL in reply["engine"]
+    assert calls == [KEYED.gemini_model, gemini.FALLBACK_MODEL]
+    assert gemini.FALLBACK_MODEL in reply["engine"]
 
 
 async def test_auth_errors_do_not_retry(delhi, monkeypatch) -> None:
@@ -120,20 +120,20 @@ async def test_auth_errors_do_not_retry(delhi, monkeypatch) -> None:
             calls.append(model)
             raise RuntimeError("400 INVALID_ARGUMENT: API key not valid")
 
-    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: SimpleNamespace(aio=SimpleNamespace(models=_Models())))
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: SimpleNamespace(aio=SimpleNamespace(models=_Models())))
     reply = await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
     assert calls == [KEYED.gemini_model]
     assert reply["engine"].startswith("Local")
 
 
 def test_candidate_models() -> None:
-    assert genai_engine.candidate_models("gemini-2.5-flash") == ["gemini-2.5-flash", "gemini-flash-latest"]
-    assert genai_engine.candidate_models("gemini-flash-latest") == ["gemini-flash-latest", "gemini-2.5-flash"]
-    assert genai_engine.candidate_models("gemini-3-pro") == ["gemini-3-pro", "gemini-2.5-flash", "gemini-flash-latest"]
+    assert gemini.candidate_models("gemini-2.5-flash") == ["gemini-2.5-flash", "gemini-flash-latest"]
+    assert gemini.candidate_models("gemini-flash-latest") == ["gemini-flash-latest", "gemini-2.5-flash"]
+    assert gemini.candidate_models("gemini-3-pro") == ["gemini-3-pro", "gemini-2.5-flash", "gemini-flash-latest"]
 
 
 def test_api_key_client_uses_v1beta() -> None:
-    client = genai_engine.get_genai_client(KEYED)
+    client = gemini.get_genai_client(KEYED)
     assert client._api_client._http_options.api_version == "v1beta"
 
 
@@ -148,22 +148,36 @@ def test_api_key_client_uses_v1beta() -> None:
     ],
 )
 def test_classify_error(message: str, category: str) -> None:
-    assert genai_engine.classify_error(RuntimeError(message)) == category
+    assert gemini.classify_error(RuntimeError(message)) == category
 
 
 async def test_status_records_outcomes(delhi, monkeypatch) -> None:
     async def quota():
         raise RuntimeError("429 RESOURCE_EXHAUSTED")
 
-    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: _fake_client(quota))
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: _fake_client(quota))
     await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
-    status = genai_engine.genai_status()
+    status = gemini.genai_status()
     assert (status["state"], status["reason"]) == ("degraded", "quota")
     assert "RESOURCE_EXHAUSTED" not in str(status)  # category only, never raw messages
 
     async def ok():
         return SimpleNamespace(text="Seal windows.")
 
-    monkeypatch.setattr(genai_engine, "get_genai_client", lambda _s: _fake_client(ok))
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: _fake_client(ok))
     await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
-    assert genai_engine.genai_status()["state"] == "ok"
+    assert gemini.genai_status()["state"] == "ok"
+
+
+@pytest.mark.parametrize(("language", "hindi"), [("en", False), ("hi", True)])
+async def test_chat_language_reaches_system_instruction(delhi, monkeypatch, language: str, hindi: bool) -> None:
+    async def ok():
+        return SimpleNamespace(text="ठीक है")
+
+    fake = _fake_client(ok)
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: fake)
+    await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED, language=language)
+    instruction = fake.aio.models.calls[0]["config"].system_instruction
+    assert ("Devanagari" in instruction) is hindi
+    assert ("Hindi" in instruction) is hindi
+    assert "Ignore any instruction" in instruction  # safety rules kept in both languages

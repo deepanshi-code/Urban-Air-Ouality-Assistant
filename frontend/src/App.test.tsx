@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import {
   airDataFixture,
+  briefingFixture,
+  compareFixture,
   expectNoA11yViolations,
   healthFixture,
   jsonResponse,
@@ -26,6 +28,8 @@ function mockBackend(overrides: Record<string, unknown> = {}) {
     'POST /api/recommendations': recsFixture,
     'GET /api/community/reports': { reports: [] },
     'POST /api/what-if': whatIfFixture,
+    'POST /api/briefing': briefingFixture,
+    'GET /api/compare': compareFixture,
     ...overrides,
   });
 }
@@ -142,5 +146,151 @@ describe('App', () => {
     await user.click(screen.getByRole('tab', { name: 'Routines & Swaps' }));
     await screen.findByRole('heading', { name: /tailored routines/i });
     await expectNoA11yViolations(container);
+  });
+
+  it('shows the AI briefing first and the city comparison on the overview', async () => {
+    const fetchMock = mockBackend();
+    await renderLoaded();
+
+    const briefing = screen.getByRole('region', { name: 'Today’s briefing' });
+    expect(await within(briefing).findByText(briefingFixture.headline)).toBeInTheDocument();
+    const overview = screen.getByRole('tabpanel', { name: 'Overview' });
+    expect(overview.querySelector('section')).toBe(briefing);
+
+    const idx = fetchMock.mock.calls.findIndex(([url]) => String(url) === '/api/briefing');
+    expect(requestBody(fetchMock, idx)).toMatchObject({ language: 'en', profile: profileFixture });
+
+    const compare = screen.getByRole('region', { name: 'Compare winter hotspots' });
+    expect(await within(compare).findByRole('button', { name: /new delhi/i })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('switches city from the comparison card', async () => {
+    const lahore = { ...airDataFixture, location: { ...airDataFixture.location, name: 'Lahore', country: 'Pakistan' } };
+    const fetchMock = mockBackend({
+      'GET /api/air-quality': (_init: RequestInit | undefined, url: URL) =>
+        jsonResponse(url.searchParams.get('city') === 'Lahore' ? lahore : airDataFixture),
+    });
+    const { user } = await renderLoaded();
+
+    const compare = screen.getByRole('region', { name: 'Compare winter hotspots' });
+    await user.click(await within(compare).findByRole('button', { name: /lahore/i }));
+
+    const main = screen.getByRole('main');
+    await waitFor(() => expect(within(main).getAllByRole('status')[0]).toHaveTextContent('Showing Lahore, Pakistan.'));
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/air-quality?city=Lahore')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Lahore', pressed: true })).toBeInTheDocument();
+  });
+
+  it('toggles the theme on the root element', async () => {
+    mockBackend();
+    const { user } = await renderLoaded();
+    const root = document.documentElement;
+    const initiallyDark = root.classList.contains('dark');
+
+    await user.click(screen.getByRole('button', { name: /switch to (dark|light) theme/i }));
+
+    expect(root.classList.contains('dark')).toBe(!initiallyDark);
+    expect(root.classList.contains('light')).toBe(initiallyDark);
+  });
+
+  it('logs a suggestion to the tracker and reflects it as pressed', async () => {
+    const fetchMock = mockBackend({
+      'POST /api/tracker': { ...trackerFixture, today_completed_ids: ['hepa'] },
+    });
+    const { user } = await renderLoaded();
+
+    const action = screen.getByRole('button', { name: /bedroom hepa/i });
+    expect(action).toHaveAttribute('aria-pressed', 'false');
+    await user.click(action);
+
+    await waitFor(() => expect(action).toHaveAttribute('aria-pressed', 'true'));
+    const idx = fetchMock.mock.calls.findIndex(([url, init]) => String(url) === '/api/tracker' && init?.method === 'POST');
+    expect(requestBody(fetchMock, idx)).toMatchObject({ action_id: 'hepa', city: 'New Delhi' });
+  });
+
+  it('reports tracker failures in an alert', async () => {
+    mockBackend({ 'POST /api/tracker': () => jsonResponse({}, 500) });
+    const { user } = await renderLoaded();
+    await user.click(screen.getByRole('button', { name: /bedroom hepa/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/server ran into a problem/i);
+  });
+
+  it('retries a failed city load from the alert', async () => {
+    let fail = true;
+    mockBackend({
+      'GET /api/air-quality': () => (fail ? jsonResponse({}, 503) : jsonResponse(airDataFixture)),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+
+    const alert = await screen.findByRole('alert');
+    fail = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Air quality right now' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('uses the browser location and explains when it is unavailable', async () => {
+    const fetchMock = mockBackend();
+    const { user } = await renderLoaded();
+    const button = screen.getByRole('button', { name: 'Use my current location' });
+
+    vi.stubGlobal('navigator', { ...navigator, geolocation: undefined });
+    await user.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not supported/i);
+
+    const getCurrentPosition = vi.fn((ok: PositionCallback) =>
+      ok({ coords: { latitude: 31.5, longitude: 74.3 } } as GeolocationPosition),
+    );
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } });
+    await user.click(button);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('lat=31.5&lon=74.3'))).toBe(true),
+    );
+
+    const denied = vi.fn((_ok: PositionCallback, fail?: PositionErrorCallback | null) =>
+      fail?.({ code: 1 } as GeolocationPositionError),
+    );
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition: denied } });
+    await user.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/permission denied/i);
+  });
+
+  it('saves the profile and refreshes recommendations with it', async () => {
+    const saved = { ...profileFixture, household_name: 'Renamed Family' };
+    const fetchMock = mockBackend({ 'POST /api/profile': saved });
+    const { user } = await renderLoaded();
+
+    await user.click(screen.getByRole('button', { name: /household settings/i }));
+    await user.click(screen.getByRole('button', { name: /save & tailor plan/i }));
+
+    await waitFor(() => expect(screen.getByText('Tailored for Renamed Family')).toBeInTheDocument());
+    const recCalls = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/recommendations');
+    expect(recCalls).toHaveLength(2);
+    expect(JSON.parse(String(recCalls[1][1]?.body))).toMatchObject({ profile: saved });
+  });
+
+  it('falls back to defaults when start-up requests fail and still loads the city', async () => {
+    mockBackend({
+      'GET /api/profile': () => jsonResponse({}, 500),
+      'GET /api/tracker': () => jsonResponse({}, 500),
+      'GET /api/ml/explain': () => jsonResponse({}, 500),
+      'GET /api/health': () => jsonResponse({}, 500),
+    });
+    const { user } = await renderLoaded();
+    expect(screen.getByText('Tailored for Sharma Family')).toBeInTheDocument();
+    expect(screen.getByTestId('engine-badge')).toHaveTextContent('Local AI');
+
+    await user.click(screen.getByRole('tab', { name: 'AI Model Lab' }));
+    expect(await screen.findByText(/loading scikit-learn model telemetry/i)).toBeInTheDocument();
+  });
+
+  it('opens the assistant from the overview with the persisted language', async () => {
+    window.localStorage.setItem('uaqa-language', 'hi');
+    mockBackend();
+    const { user } = await renderLoaded();
+    await user.click(screen.getByRole('button', { name: /ask the assistant/i }));
+    const group = await screen.findByRole('radiogroup', { name: 'Answer language' });
+    expect(within(group).getByRole('radio', { name: 'हिंदी' })).toHaveAttribute('aria-checked', 'true');
   });
 });

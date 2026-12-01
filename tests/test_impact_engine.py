@@ -56,3 +56,53 @@ async def test_what_if_baseline_has_no_savings(delhi) -> None:
     sim = run_what_if_simulation(delhi, {})
     assert sim["weekly_co2_saved_kg"] == 0
     assert sim["choice_explanations"] == []
+
+
+REQUIRED_KEYS = {
+    "id",
+    "category",
+    "title",
+    "short_label",
+    "priority_score",
+    "effort",
+    "pm25_drop_ugm3",
+    "lung_dose_drop_pct",
+    "co2_saved_kg_week",
+    "monthly_savings_usd",
+    "why_it_works",
+    "direct_impact_summary",
+    "steps",
+}
+
+
+async def test_registry_builders_produce_complete_unique_recommendations(delhi) -> None:
+    from backend.services.impact_engine import RECOMMENDATION_BUILDERS, RecommendationContext
+
+    for profile in ({}, {"has_purifier": True, "commute_mode": "wfh", "cooking_fuel": "induction", "has_children": False}):
+        ctx = RecommendationContext.from_inputs(delhi, profile)
+        recs = [build(ctx) for build in RECOMMENDATION_BUILDERS]
+        for rec in recs:
+            assert set(rec) == REQUIRED_KEYS, rec["id"]
+            assert isinstance(rec["priority_score"], int) and 0 < rec["priority_score"] <= 100
+            assert len(rec["steps"]) == 3
+        ids = [r["id"] for r in recs]
+        assert len(ids) == len(set(ids))
+
+
+async def test_context_flags(delhi) -> None:
+    from backend.services.impact_engine import RecommendationContext
+
+    ctx = RecommendationContext.from_inputs(delhi, {"has_children": False, "has_asthma": False, "cooking_fuel": "biomass"})
+    assert ctx.severe_smog and ctx.combustion_cooking and ctx.drives and not ctx.has_purifier
+    assert not ctx.sensitive_group
+    assert ctx.profile["household_size"] == DEFAULT_PROFILE["household_size"]  # defaults filled in
+
+
+async def test_low_aqi_lowers_urgency(delhi) -> None:
+    import copy
+
+    clean = copy.deepcopy(delhi)
+    clean["current"]["us_aqi"] = 40
+    by_id = {r["id"]: r for r in build_recommendations(clean, {"has_children": False, "has_asthma": False})["recommendations"]}
+    assert by_id["routine-n95-hydration-timing"]["title"].startswith("Schedule Outdoor Runs")
+    assert by_id["indoor-purifier-or-crbox"]["priority_score"] == 76

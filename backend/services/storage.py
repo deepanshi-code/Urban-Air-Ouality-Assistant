@@ -15,10 +15,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 from backend.config import get_settings
-from backend.services.impact_engine import DEFAULT_PROFILE
+from backend.models import CommunityReport, HouseholdProfile, ReportInput, TrackerAction, TrackerLog, TrackerState
+from backend.services.profiles import resolve_profile
 
 
 def _db_path() -> Path:
@@ -89,6 +90,7 @@ SCHEMA = (
 
 
 def init_db() -> None:
+    """Create tables and indexes if missing and seed starter community reports into an empty DB."""
     with _connect() as conn:
         for statement in SCHEMA:
             conn.execute(statement)
@@ -149,17 +151,19 @@ def init_db() -> None:
             )
 
 
-def get_profile(client_id: str) -> dict[str, Any]:
+def get_profile(client_id: str) -> HouseholdProfile:
+    """Stored profile for a client layered over the defaults (defaults alone if none is stored)."""
     with _connect() as conn:
         row = conn.execute("SELECT data_json FROM client_profiles WHERE client_id = ?", (client_id,)).fetchone()
     if row:
-        return {**DEFAULT_PROFILE, **json.loads(row["data_json"])}
-    return dict(DEFAULT_PROFILE)
+        # Rows are only ever written by save_profile with validated fields.
+        return resolve_profile(cast(HouseholdProfile, json.loads(row["data_json"])))
+    return resolve_profile({})
 
 
-def save_profile(client_id: str, profile: dict[str, Any]) -> dict[str, Any]:
+def save_profile(client_id: str, profile: HouseholdProfile) -> HouseholdProfile:
     """Merge validated profile fields into the stored profile (upsert)."""
-    merged = {**get_profile(client_id), **profile}
+    merged: HouseholdProfile = {**get_profile(client_id), **profile}
     with _connect() as conn:
         conn.execute(
             """
@@ -181,7 +185,36 @@ def compute_streak(active_dates: set[str], today: date) -> int:
     return streak
 
 
-def get_tracker_state(client_id: str, today: date | None = None) -> dict[str, Any]:
+def _row_to_log(row: sqlite3.Row) -> TrackerLog:
+    return {
+        "id": int(row["id"]),
+        "action_id": str(row["action_id"]),
+        "title": str(row["title"]),
+        "category": str(row["category"]),
+        "city": str(row["city"]),
+        "pm25_saved_ugm3": float(row["pm25_saved_ugm3"]),
+        "co2_saved_kg": float(row["co2_saved_kg"]),
+        "completed_date": str(row["completed_date"]),
+        "created_at": str(row["created_at"]),
+    }
+
+
+def _row_to_report(row: sqlite3.Row) -> CommunityReport:
+    return {
+        "id": int(row["id"]),
+        "city": str(row["city"]),
+        "neighborhood": str(row["neighborhood"]),
+        "report_type": str(row["report_type"]),
+        "severity": str(row["severity"]),
+        "description": str(row["description"]),
+        "author": str(row["author"]),
+        "upvotes": int(row["upvotes"]),
+        "created_at": str(row["created_at"]),
+    }
+
+
+def get_tracker_state(client_id: str, today: date | None = None) -> TrackerState:
+    """Totals, today's completed action ids, current streak and the 12 most recent logs for a client."""
     today = today or date.today()
     today_iso = today.isoformat()
     with _connect() as conn:
@@ -207,7 +240,7 @@ def get_tracker_state(client_id: str, today: date | None = None) -> dict[str, An
             )
         ]
         recent = [
-            dict(r)
+            _row_to_log(r)
             for r in conn.execute(
                 """
                 SELECT id, action_id, title, category, city, pm25_saved_ugm3, co2_saved_kg, completed_date, created_at
@@ -227,7 +260,7 @@ def get_tracker_state(client_id: str, today: date | None = None) -> dict[str, An
     }
 
 
-def log_completed_action(client_id: str, action: dict[str, Any], today: date | None = None) -> dict[str, Any]:
+def log_completed_action(client_id: str, action: TrackerAction, today: date | None = None) -> TrackerState:
     """Toggle a validated action for today: log it if absent, remove it if already logged."""
     today = today or date.today()
     today_iso = today.isoformat()
@@ -258,17 +291,18 @@ def log_completed_action(client_id: str, action: dict[str, Any], today: date | N
     return get_tracker_state(client_id, today)
 
 
-def list_community_reports(city: str | None = None) -> list[dict[str, Any]]:
+def list_community_reports(city: str | None = None) -> list[CommunityReport]:
     """Latest 40 reports, with the requested city's reports ranked first."""
     with _connect() as conn:
         rows = conn.execute(
             "SELECT * FROM community_reports ORDER BY (LOWER(city) = LOWER(?)) DESC, id DESC LIMIT 40",
             ((city or "").strip(),),
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [_row_to_report(r) for r in rows]
 
 
-def add_community_report(report: dict[str, str]) -> list[dict[str, Any]]:
+def add_community_report(report: ReportInput) -> list[CommunityReport]:
+    """Insert a validated report and return the refreshed list ranked for its city."""
     with _connect() as conn:
         conn.execute(
             """
@@ -289,7 +323,7 @@ def add_community_report(report: dict[str, str]) -> list[dict[str, Any]]:
     return list_community_reports(report["city"])
 
 
-def upvote_community_report(client_id: str, report_id: int, city: str | None = None) -> list[dict[str, Any]]:
+def upvote_community_report(client_id: str, report_id: int, city: str | None = None) -> list[CommunityReport]:
     """Each client may upvote a given report at most once."""
     with _connect() as conn:
         exists = conn.execute("SELECT 1 FROM community_reports WHERE id = ?", (report_id,)).fetchone()

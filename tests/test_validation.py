@@ -125,3 +125,47 @@ def test_client_id() -> None:
         with pytest.raises(ApiError) as exc:
             parse_client_id(bad)
         assert exc.value.status == 400
+
+
+def test_language_allow_list() -> None:
+    from backend.validation import validate_language
+
+    assert validate_language(None) == "en"
+    assert validate_language("") == "en"
+    assert validate_language("hi") == "hi"
+    for bad in ("fr", "HI", 1, ["en"]):
+        with pytest.raises(ApiError) as exc:
+            validate_language(bad)
+        assert exc.value.status == 422
+
+
+def test_city_list_parsing() -> None:
+    from backend.validation import MAX_COMPARE_CITIES, parse_city_list
+
+    assert parse_city_list(None) == []
+    assert parse_city_list(" , ,") == []
+    assert parse_city_list("Delhi,\x07London , delhi") == ["Delhi", "London"]
+    assert len(parse_city_list(",".join(f"c{i}" for i in range(MAX_COMPARE_CITIES)))) == MAX_COMPARE_CITIES
+    with pytest.raises(ApiError) as exc:
+        parse_city_list(",".join(f"c{i}" for i in range(MAX_COMPARE_CITIES + 1)))
+    assert _code(exc) == "too_many_cities"
+    with pytest.raises(ApiError) as exc:
+        parse_city_list("x" * 101)
+    assert _code(exc) == "field_too_long"
+
+
+def test_profile_accepts_every_field() -> None:
+    raw = {
+        "household_name": "Home",
+        "household_size": 2,
+        "has_children": True,
+        "has_elderly": True,
+        "has_asthma": False,
+        "has_purifier": True,
+        "commute_mode": "metro",
+        "cooking_fuel": "gas",
+        "home_type": "house",
+        "budget_tier": "low",
+    }
+    assert validate_profile(raw) == raw
+    assert validate_profile({"household_size": None})["household_size"] == 1

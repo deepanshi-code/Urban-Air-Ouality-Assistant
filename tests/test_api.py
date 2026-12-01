@@ -15,7 +15,7 @@ def test_health_reports_features(client: TestClient) -> None:
     assert body["ml_model_ready"] is True
     assert body["genai"]["enabled"] is False
     assert body["genai"]["model"] == "gemini-2.5-flash"
-    assert set(body["genai"]["last_call"]) == {"state", "reason", "model", "checked_at"}
+    assert set(body["genai"]["last_call"]) == {"state", "reason", "model", "checked_at", "error_code", "error_type"}
 
 
 def test_air_quality_by_city_and_coordinates(client: TestClient) -> None:
@@ -153,3 +153,12 @@ def test_community_reports_flow(client: TestClient, headers: dict[str, str]) -> 
     assert missing.status_code == 422
     bad_vote = client.post("/api/community/reports", json={"action": "upvote"}, headers=headers)
     assert bad_vote.status_code == 422
+
+
+def test_chat_language_validation(client: TestClient, headers: dict[str, str]) -> None:
+    ok = client.post("/api/chat", json={"message": "hi", "language": "hi"}, headers=headers)
+    assert ok.status_code == 200
+    assert ok.json()["engine"].startswith("Local")  # local engine stays English
+    bad = client.post("/api/chat", json={"message": "hi", "language": "de"}, headers=headers)
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "invalid_choice"

@@ -18,10 +18,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
+
+from backend.models import FeatureImportance, Forecast, ForecastPoint, HourlyComparison, IndoorSimulation
 
 FEATURE_NAMES = [
     "Baseline PM2.5 (µg/m³)",
@@ -62,12 +65,14 @@ def _diurnal_emission_factor(hour: int) -> float:
 
 @dataclass
 class ModelMetrics:
+    """Hold-out evaluation metrics and feature importances of the trained forecaster."""
+
     algorithm: str
     r2_score: float
     mae_ugm3: float
     rmse_ugm3: float
     training_samples: int
-    feature_importances: list[dict[str, Any]]
+    feature_importances: list[FeatureImportance]
 
 
 class WinterSmogMLModel:
@@ -84,7 +89,7 @@ class WinterSmogMLModel:
         )
         self.metrics = self._train_model(seed)
 
-    def _generate_atmospheric_dataset(self, n_samples: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    def _generate_atmospheric_dataset(self, n_samples: int, seed: int) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         rng = np.random.default_rng(seed)
         baseline_pm25 = rng.uniform(12.0, 260.0, size=n_samples)
         inversion_index = rng.uniform(0.0, 1.0, size=n_samples)
@@ -134,7 +139,7 @@ class WinterSmogMLModel:
         mae = float(mean_absolute_error(y_test, preds))
         rmse = float(math.sqrt(mean_squared_error(y_test, preds)))
 
-        importances = [
+        importances: list[FeatureImportance] = [
             {
                 "feature": name,
                 "importance_pct": round(float(imp) * 100.0, 1),
@@ -164,7 +169,7 @@ class WinterSmogMLModel:
         start_hour: int | None = None,
         live_hourly_pm25: list[float] | None = None,
         now: datetime | None = None,
-    ) -> dict[str, Any]:
+    ) -> Forecast:
         """
         Predict the next 24h PM2.5/AQI curve and identify the optimal clean-air ventilation window.
 
@@ -179,8 +184,8 @@ class WinterSmogMLModel:
         calm_factor = max(0.0, min(1.0, (14.0 - wind_speed_kmh) / 12.0))
         inversion_index = round(min(1.0, 0.52 * cold_factor + 0.48 * calm_factor), 2)
 
-        rows = []
-        hours_meta = []
+        rows: list[list[float]] = []
+        hours_meta: list[tuple[int, int, str, float, float]] = []
         for offset in range(24):
             hr = (base_hour + offset) % 24
             ts = (now + timedelta(hours=offset)).replace(minute=0, second=0, microsecond=0)
@@ -208,7 +213,7 @@ class WinterSmogMLModel:
         anchor_ratio = current_pm25 / max(1.0, float(ml_preds[0]))
         blend_anchor = max(0.65, min(1.45, anchor_ratio))
 
-        trajectory = []
+        trajectory: list[ForecastPoint] = []
         for idx, (offset, hr, label, wind_adj, hum_adj) in enumerate(hours_meta):
             decay_weight = math.exp(-offset / 10.0)
             adjusted_ml = float(ml_preds[idx]) * (1.0 + (blend_anchor - 1.0) * decay_weight)
@@ -275,14 +280,14 @@ class WinterSmogMLModel:
 
     def simulate_indoor_mass_balance(
         self,
-        outdoor_trajectory: list[dict[str, Any]],
+        outdoor_trajectory: list[ForecastPoint],
         cooking_fuel: str = "gas",
         purifier_mode: str = "none",
         window_habit: str = "always_open",
         mask_type: str = "none",
         home_type: str = "apartment",
         outdoor_hours_per_day: float = 2.0,
-    ) -> dict[str, Any]:
+    ) -> IndoorSimulation:
         """
         Solve 24-hour indoor PM2.5 mass-balance ODE and compare baseline vs optimized scenario.
 
@@ -316,7 +321,7 @@ class WinterSmogMLModel:
             dep_rate = 0.25  # natural gravitational deposition /h
             penetration = 0.88 if w_habit == "always_open" else 0.72
             c_in = outdoor_trajectory[0]["pm25"] * (0.78 if w_habit == "always_open" else 0.55)
-            series = []
+            series: list[float] = []
             for pt in outdoor_trajectory:
                 hr = pt["hour"]
                 c_out = pt["pm25"]
@@ -361,7 +366,7 @@ class WinterSmogMLModel:
         base_cigs = round((baseline_inhaled_ug / 15.6) / 22.0, 2)
         scen_cigs = round((scenario_inhaled_ug / 15.6) / 22.0, 2)
 
-        hourly_comparison = [
+        hourly_comparison: list[HourlyComparison] = [
             {
                 "time_label": outdoor_trajectory[i]["time_label"],
                 "outdoor_pm25": outdoor_trajectory[i]["pm25"],
@@ -385,6 +390,7 @@ class WinterSmogMLModel:
         }
 
     def get_explainability_summary(self) -> dict[str, Any]:
+        """Model card for the UI: algorithm, hold-out metrics, feature importances, governing equations."""
         return {
             "model_name": "VayuNet Winter Smog Forecaster + IAQ Mass-Balance Solver",
             "algorithm": self.metrics.algorithm,

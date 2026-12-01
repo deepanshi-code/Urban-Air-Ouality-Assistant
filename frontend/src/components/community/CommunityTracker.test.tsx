@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CommunityTracker, validateReport } from './CommunityTracker';
-import { LIMITS, REPORT_TYPES } from '../constants';
-import { ApiError, type NewCommunityReport } from '../utils/api';
-import type { CommunityReport } from '../types/air';
-import { expectNoA11yViolations, trackerFixture } from '../test/helpers';
+import { CommunityTracker } from './CommunityTracker';
+import { validateReport } from './validateReport';
+import { LIMITS, REPORT_TYPES } from '../../constants';
+import { ApiError, type NewCommunityReport } from '../../utils/api';
+import type { CommunityReport } from '../../types/air';
+import { expectNoA11yViolations, trackerFixture } from '../../test/helpers';
 
 const reports: CommunityReport[] = [
   {

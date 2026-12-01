@@ -93,3 +93,34 @@ def test_client_ip_uses_rightmost_forwarded_entry() -> None:
     spoofed = make([(b"x-forwarded-for", b"1.2.3.4, 203.0.113.7")])
     assert main.client_ip(spoofed) == "203.0.113.7"
     assert main.client_ip(make([])) == "10.0.0.1"
+
+
+def test_permissions_policy_allows_same_origin_microphone(client: TestClient) -> None:
+    policy = client.get("/api/health").headers["permissions-policy"]
+    directives = dict(part.strip().split("=", 1) for part in policy.split(","))
+    assert directives["microphone"] == "(self)"
+    assert directives["camera"] == "()"
+    assert directives["geolocation"] == "(self)"
+    assert directives["payment"] == "()"
+
+
+def test_static_asset_cache_header() -> None:
+    import asyncio
+
+    from backend.security import SecurityHeadersMiddleware
+
+    sent: list[dict] = []
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def send(message):
+        sent.append(message)
+
+    async def run() -> None:
+        mw = SecurityHeadersMiddleware(app)
+        await mw({"type": "http", "path": "/assets/app.js"}, None, send)
+        await mw({"type": "lifespan"}, None, send)
+
+    asyncio.run(run())
+    assert (b"cache-control", b"public, max-age=31536000, immutable") in sent[0]["headers"]

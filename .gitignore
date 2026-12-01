@@ -19,3 +19,7 @@ backend/data/*.db
 .env.*
 !.env.example
 
+
+# Local media (demo recordings)
+*.mp4
+*.mov

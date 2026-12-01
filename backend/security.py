@@ -30,7 +30,7 @@ SECURITY_HEADERS: dict[str, str] = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=()",
+    "Permissions-Policy": "camera=(), microphone=(self), geolocation=(self), payment=()",
     "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
     "Cross-Origin-Opener-Policy": "same-origin",
 }
@@ -43,6 +43,7 @@ class SecurityHeadersMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Inject headers into every HTTP response start message."""
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -81,6 +82,7 @@ class RateLimiter:
         self._lock = threading.Lock()
 
     def allow(self, key: str, now: float | None = None) -> bool:
+        """Record a hit for key and return False if it exceeds the limit within the window."""
         now = time.monotonic() if now is None else now
         cutoff = now - self.window
         with self._lock:
@@ -100,5 +102,6 @@ class RateLimiter:
             del self._hits[k]
 
     def reset(self) -> None:
+        """Forget all recorded hits."""
         with self._lock:
             self._hits.clear()

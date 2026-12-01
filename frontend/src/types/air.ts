@@ -241,3 +241,44 @@ export interface CitySearchResult {
   lon: number;
   preset: boolean;
 }
+
+/** Language the assistant and the daily briefing answer in. */
+export type AnswerLanguage = 'en' | 'hi';
+
+export type RiskLevel = 'low' | 'moderate' | 'high' | 'severe';
+
+export interface BriefingAction {
+  title: string;
+  when: string;
+  why: string;
+  impact: string;
+}
+
+/** `POST /api/briefing` response. */
+export interface DailyBriefing {
+  generated_by: 'gemini' | 'local';
+  engine: string;
+  language: AnswerLanguage;
+  headline: string;
+  summary: string;
+  risk_level: RiskLevel;
+  actions: BriefingAction[];
+}
+
+export interface CityComparison {
+  name: string;
+  country: string;
+  us_aqi: number;
+  category: string;
+  pm25: number;
+  data_source: string;
+  safe_window: string;
+  peak: { time_label: string; aqi: number };
+}
+
+/** `GET /api/compare` response; `cities` is sorted ascending by AQI. */
+export interface CompareResponse {
+  cities: CityComparison[];
+  cleanest: string;
+  most_polluted: string;
+}

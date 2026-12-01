@@ -33,8 +33,22 @@ export const LIMITS = {
 } as const;
 
 export const CLIENT_ID_STORAGE_KEY = 'uaqa-client-id';
+export const THEME_STORAGE_KEY = 'uaqa-theme';
+export const LANGUAGE_STORAGE_KEY = 'uaqa-language';
 export const SEARCH_DEBOUNCE_MS = 300;
 export const DEFAULT_CITY = 'New Delhi';
+
+/** Winter-smog hotspots offered as one-click presets. */
+export const PRESET_CITIES = [
+  'New Delhi',
+  'Lahore',
+  'Beijing',
+  'London',
+  'Los Angeles',
+  'Krakow',
+  'Mexico City',
+  'Seoul',
+] as const;
 
 export function isReportType(value: string): value is ReportType {
   return (REPORT_TYPES as readonly string[]).includes(value);

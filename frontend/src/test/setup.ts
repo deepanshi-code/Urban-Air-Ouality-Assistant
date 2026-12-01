@@ -10,6 +10,10 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   resetClientIdCache();
+  const speechWindow = window as unknown as Record<string, unknown>;
+  delete speechWindow.SpeechRecognition;
+  delete speechWindow.webkitSpeechRecognition;
+  document.documentElement.classList.remove('dark', 'light');
   try {
     window.localStorage.clear();
   } catch {

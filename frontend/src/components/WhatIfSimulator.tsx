@@ -1,94 +1,49 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Clock, Flame, Home, Shield, Trees, Wind } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import type { AirQualityData, HouseholdProfile, WhatIfChoices, WhatIfResult } from '../types/air';
 import { api, describeError, isAbortError } from '../utils/api';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { SimulatorChart } from './SimulatorChart';
 import { ErrorAlert } from './ErrorAlert';
 import { Stat } from './ui';
+import { SegmentedControl, type SegmentedOption } from './SegmentedControl';
 
 interface WhatIfSimulatorProps {
   airData: AirQualityData;
   profile: HouseholdProfile;
 }
 
-interface Option {
-  id: string;
-  label: string;
-}
+type Option = SegmentedOption<string>;
 
 const PURIFIER_OPTIONS: Option[] = [
-  { id: 'none', label: 'None' },
-  { id: 'diy_box', label: 'DIY MERV-13' },
-  { id: 'hepa_13', label: 'HEPA 13' },
+  { value: 'none', label: 'None' },
+  { value: 'diy_box', label: 'DIY MERV-13' },
+  { value: 'hepa_13', label: 'HEPA 13' },
 ];
 const WINDOW_OPTIONS: Option[] = [
-  { id: 'always_open', label: 'Always open' },
-  { id: 'sealed_peak', label: 'Sealed' },
-  { id: 'smart_window', label: 'ML safe window' },
+  { value: 'always_open', label: 'Always open' },
+  { value: 'sealed_peak', label: 'Sealed' },
+  { value: 'smart_window', label: 'ML safe window' },
 ];
 const COOKING_OPTIONS: Option[] = [
-  { id: 'gas', label: 'Gas stove' },
-  { id: 'electric_hood', label: 'Electric + hood' },
-  { id: 'induction', label: 'Induction' },
+  { value: 'gas', label: 'Gas stove' },
+  { value: 'electric_hood', label: 'Electric + hood' },
+  { value: 'induction', label: 'Induction' },
 ];
 const MASK_OPTIONS: Option[] = [
-  { id: 'none', label: 'No mask' },
-  { id: 'surgical', label: 'Surgical' },
-  { id: 'n95', label: 'N95 / KN95' },
+  { value: 'none', label: 'No mask' },
+  { value: 'surgical', label: 'Surgical' },
+  { value: 'n95', label: 'N95 / KN95' },
 ];
 const COMMUTE_OPTIONS: Option[] = [
-  { id: 'car', label: 'Solo car' },
-  { id: 'metro', label: 'Metro/bus' },
-  { id: 'bike_walk', label: 'Walk/bike' },
-  { id: 'wfh', label: 'WFH' },
+  { value: 'car', label: 'Solo car' },
+  { value: 'metro', label: 'Metro/bus' },
+  { value: 'bike_walk', label: 'Walk/bike' },
+  { value: 'wfh', label: 'WFH' },
 ];
 
 /** Debounce slider / toggle bursts before hitting the simulator endpoint. */
 const SIMULATION_DEBOUNCE_MS = 250;
-
-interface OptionGroupProps {
-  label: string;
-  icon: LucideIcon;
-  options: Option[];
-  value: string;
-  onChange: (id: string) => void;
-  compact?: boolean;
-}
-
-function OptionGroup({ label, icon: Icon, options, value, onChange, compact = false }: OptionGroupProps) {
-  const labelId = useId();
-  return (
-    <div>
-      <div id={labelId} className="flex items-center gap-1.5 mb-2 text-xs font-medium text-ink-2">
-        <Icon className="w-3.5 h-3.5 text-muted" aria-hidden="true" /> {label}
-      </div>
-      <div
-        role="group"
-        aria-labelledby={labelId}
-        className={`grid gap-1 p-1 rounded-lg bg-raised ${compact ? 'grid-cols-4' : 'grid-cols-3'}`}
-      >
-        {options.map((opt) => {
-          const selected = value === opt.id;
-          return (
-            <button
-              type="button"
-              key={opt.id}
-              aria-pressed={selected}
-              onClick={() => onChange(opt.id)}
-              className={`min-h-[2rem] px-1.5 py-1.5 rounded-md text-xs font-medium leading-tight transition-colors ${
-                selected ? 'bg-surface shadow-card text-ink' : 'text-muted hover:text-ink'
-              }`}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 interface DirectionHintProps {
   scenario: number;
@@ -163,11 +118,11 @@ export const WhatIfSimulator: React.FC<WhatIfSimulatorProps> = ({ airData, profi
         </p>
 
         <div className="mt-5 space-y-5">
-          <OptionGroup label="Indoor filtration" icon={Wind} options={PURIFIER_OPTIONS} value={purifierMode} onChange={setPurifierMode} />
-          <OptionGroup label="Windows and ventilation" icon={Home} options={WINDOW_OPTIONS} value={windowHabit} onChange={setWindowHabit} />
-          <OptionGroup label="Cooking method" icon={Flame} options={COOKING_OPTIONS} value={cookingFuel} onChange={setCookingFuel} />
-          <OptionGroup label="Outdoor masking" icon={Shield} options={MASK_OPTIONS} value={maskType} onChange={setMaskType} />
-          <OptionGroup label="Daily commute" icon={Trees} options={COMMUTE_OPTIONS} value={commuteMode} onChange={setCommuteMode} compact />
+          <SegmentedControl label="Indoor filtration" icon={Wind} options={PURIFIER_OPTIONS} value={purifierMode} onChange={setPurifierMode} />
+          <SegmentedControl label="Windows and ventilation" icon={Home} options={WINDOW_OPTIONS} value={windowHabit} onChange={setWindowHabit} />
+          <SegmentedControl label="Cooking method" icon={Flame} options={COOKING_OPTIONS} value={cookingFuel} onChange={setCookingFuel} />
+          <SegmentedControl label="Outdoor masking" icon={Shield} options={MASK_OPTIONS} value={maskType} onChange={setMaskType} />
+          <SegmentedControl label="Daily commute" icon={Trees} options={COMMUTE_OPTIONS} value={commuteMode} onChange={setCommuteMode} />
 
           <div className="pt-5 border-t border-line">
             <div className="flex items-baseline justify-between gap-2 mb-2">

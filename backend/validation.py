@@ -16,11 +16,12 @@ import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from starlette.requests import Request
 
 from backend.errors import ApiError
+from backend.models import ChatRole, ChatTurn, HouseholdProfile, Language, ReportInput, TrackerAction, WhatIfChoices
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -34,10 +35,13 @@ MASK_TYPES = ("none", "surgical", "n95")
 REPORT_TYPES = ("Leaf / Waste Burning", "Traffic Bottleneck", "Construction Dust", "Clean-Air Pocket")
 SEVERITIES = ("High", "Medium", "Low")
 CHAT_ROLES = ("user", "assistant")
+LANGUAGES = ("en", "hi")
 
 MAX_MESSAGE_CHARS = 1000
 MAX_HISTORY_TURNS = 8
 MAX_HISTORY_CHARS = 2000
+MAX_COMPARE_CITIES = 8
+MAX_CITY_CHARS = 100
 
 
 def clean_text(value: Any, field: str, max_len: int, *, required: bool = False, default: str = "") -> str:
@@ -55,6 +59,7 @@ def clean_text(value: Any, field: str, max_len: int, *, required: bool = False, 
 
 
 def parse_float(value: Any, field: str, lo: float, hi: float) -> float | None:
+    """Parse an optional finite number within [lo, hi]; blank/None yields None."""
     if value is None or value == "":
         return None
     try:
@@ -67,6 +72,7 @@ def parse_float(value: Any, field: str, lo: float, hi: float) -> float | None:
 
 
 def parse_enum(value: Any, field: str, allowed: tuple[str, ...], default: str) -> str:
+    """Return value if it is one of the allowed strings, the default if blank, else raise 422."""
     if value is None or value == "":
         return default
     if value not in allowed:
@@ -75,6 +81,7 @@ def parse_enum(value: Any, field: str, allowed: tuple[str, ...], default: str) -
 
 
 def parse_bool(value: Any, field: str, default: bool) -> bool:
+    """Accept only real JSON booleans; None yields the default."""
     if value is None:
         return default
     if isinstance(value, bool):
@@ -84,6 +91,8 @@ def parse_bool(value: Any, field: str, default: bool) -> bool:
 
 @dataclass(frozen=True)
 class LocationQuery:
+    """A validated location: a city name and/or a lat/lon pair."""
+
     city: str | None = None
     lat: float | None = None
     lon: float | None = None
@@ -91,6 +100,7 @@ class LocationQuery:
 
     @property
     def cache_key(self) -> str:
+        """Stable key identifying this location for response caches."""
         if self.lat is not None and self.lon is not None:
             return f"geo:{self.lat:.2f},{self.lon:.2f}"
         return f"city:{(self.city or '').lower()}"
@@ -110,34 +120,39 @@ def parse_location(raw: Mapping[str, Any] | None) -> LocationQuery:
     return LocationQuery(city=city, lat=lat, lon=lon, country=country)
 
 
-def validate_profile(raw: Any) -> dict[str, Any]:
+def validate_profile(raw: Any) -> HouseholdProfile:
     """Return a fully-typed household profile containing only allow-listed keys."""
     if raw is None:
         raw = {}
     if not isinstance(raw, Mapping):
         raise ApiError(422, "invalid_field", "'profile' must be an object.")
-    out: dict[str, Any] = {}
+    out: HouseholdProfile = {}
     if "household_name" in raw:
         out["household_name"] = clean_text(raw["household_name"], "household_name", 60, default="My Household")
     if "household_size" in raw:
         size = parse_float(raw["household_size"], "household_size", 1, 20)
         out["household_size"] = int(size) if size is not None else 1
-    for key in ("has_children", "has_elderly", "has_asthma", "has_purifier"):
-        if key in raw:
-            out[key] = parse_bool(raw[key], key, False)
-    enums = {
-        "commute_mode": COMMUTE_MODES,
-        "cooking_fuel": COOKING_FUELS,
-        "home_type": HOME_TYPES,
-        "budget_tier": BUDGET_TIERS,
-    }
-    for key, allowed in enums.items():
-        if key in raw:
-            out[key] = parse_enum(raw[key], key, allowed, allowed[0])
+    if "has_children" in raw:
+        out["has_children"] = parse_bool(raw["has_children"], "has_children", False)
+    if "has_elderly" in raw:
+        out["has_elderly"] = parse_bool(raw["has_elderly"], "has_elderly", False)
+    if "has_asthma" in raw:
+        out["has_asthma"] = parse_bool(raw["has_asthma"], "has_asthma", False)
+    if "has_purifier" in raw:
+        out["has_purifier"] = parse_bool(raw["has_purifier"], "has_purifier", False)
+    if "commute_mode" in raw:
+        out["commute_mode"] = parse_enum(raw["commute_mode"], "commute_mode", COMMUTE_MODES, COMMUTE_MODES[0])
+    if "cooking_fuel" in raw:
+        out["cooking_fuel"] = parse_enum(raw["cooking_fuel"], "cooking_fuel", COOKING_FUELS, COOKING_FUELS[0])
+    if "home_type" in raw:
+        out["home_type"] = parse_enum(raw["home_type"], "home_type", HOME_TYPES, HOME_TYPES[0])
+    if "budget_tier" in raw:
+        out["budget_tier"] = parse_enum(raw["budget_tier"], "budget_tier", BUDGET_TIERS, BUDGET_TIERS[0])
     return out
 
 
-def validate_choices(raw: Any) -> dict[str, Any]:
+def validate_choices(raw: Any) -> WhatIfChoices:
+    """Validate what-if simulator choices, filling every missing field with its baseline value."""
     if raw is None:
         raw = {}
     if not isinstance(raw, Mapping):
@@ -154,22 +169,49 @@ def validate_choices(raw: Any) -> dict[str, Any]:
     }
 
 
-def validate_chat(body: Mapping[str, Any]) -> tuple[str, list[dict[str, str]]]:
+def validate_language(value: Any) -> Language:
+    """Response language allow-list: 'en' (default) or 'hi'."""
+    return cast(Language, parse_enum(value, "language", LANGUAGES, "en"))
+
+
+def validate_chat(body: Mapping[str, Any]) -> tuple[str, list[ChatTurn]]:
+    """Validate the chat message and keep only the last well-formed, length-bounded history turns."""
     message = clean_text(body.get("message"), "message", MAX_MESSAGE_CHARS, required=True)
     raw_history = body.get("history") or []
     if not isinstance(raw_history, list):
         raise ApiError(422, "invalid_field", "'history' must be a list.")
-    history: list[dict[str, str]] = []
+    history: list[ChatTurn] = []
     for turn in raw_history[-MAX_HISTORY_TURNS:]:
         if not isinstance(turn, Mapping) or turn.get("role") not in CHAT_ROLES:
             continue
         content = _CONTROL_CHARS.sub("", str(turn.get("content", "")))[:MAX_HISTORY_CHARS].strip()
         if content:
-            history.append({"role": str(turn["role"]), "content": content})
+            history.append({"role": cast(ChatRole, str(turn["role"])), "content": content})
     return message, history
 
 
-def validate_report(body: Mapping[str, Any]) -> dict[str, str]:
+def parse_city_list(raw: str | None) -> list[str]:
+    """
+    Parse a comma-separated list of city names for comparison.
+
+    Each name is cleaned (control characters stripped, at most 100 chars); blanks and
+    case-insensitive duplicates are dropped. Returns an empty list when nothing was given so the
+    caller can apply its default. More than MAX_COMPARE_CITIES names raises 422.
+    """
+    names: list[str] = []
+    seen: set[str] = set()
+    for part in (raw or "").split(","):
+        name = clean_text(part, "cities", MAX_CITY_CHARS)
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            names.append(name)
+    if len(names) > MAX_COMPARE_CITIES:
+        raise ApiError(422, "too_many_cities", f"'cities' accepts at most {MAX_COMPARE_CITIES} names.")
+    return names
+
+
+def validate_report(body: Mapping[str, Any]) -> ReportInput:
+    """Validate a new community report submission."""
     return {
         "city": clean_text(body.get("city"), "city", 100, default="New Delhi"),
         "neighborhood": clean_text(body.get("neighborhood"), "neighborhood", 80, default="Central Block"),
@@ -180,7 +222,8 @@ def validate_report(body: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
-def validate_tracker_action(body: Mapping[str, Any]) -> dict[str, Any]:
+def validate_tracker_action(body: Mapping[str, Any]) -> TrackerAction:
+    """Validate a habit-tracker action toggle."""
     return {
         "action_id": clean_text(body.get("action_id"), "action_id", 64, required=True),
         "title": clean_text(body.get("title"), "title", 160, default="Clean-Air Action"),

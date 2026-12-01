@@ -2,6 +2,8 @@
 
 A GenAI-powered assistant that helps families and communities get through severe winter smog and urban air pollution. It suggests **low-emission daily routines**, **indoor air-quality hacks**, and **sustainable alternatives** tailored to the user's **city and household**, and states the **direct, quantified impact** of every choice (inhaled PM2.5 dose, indoor µg/m³, kg CO₂e, cost).
 
+**Live demo:** https://urban-air-ouality-assistant.onrender.com (free tier, so the first load after a period of inactivity can take about 50 s). The same `Dockerfile` also deploys to Google Cloud Run, as described below.
+
 ## How it addresses the challenge
 
 | Challenge requirement | Implementation |
@@ -13,6 +15,18 @@ A GenAI-powered assistant that helps families and communities get through severe
 | Sustainable alternatives | Induction cooking, metro/carpool, zero-burn pledges |
 | Tailored to location & lifestyle | City search with geocoding, plus a per-household profile (children, elderly, asthma, commute, cooking fuel, purifier, home type) |
 | Explain direct impact | Every recommendation carries PM2.5 / dose / CO₂e / cost numbers. A **what-if simulator** solves an indoor mass-balance equation for the user's own choices. |
+
+## Features
+
+- **AI daily family briefing**: Gemini **structured JSON output**, validated server-side, with 3–4 timed actions. The risk level is always taken from the measured AQI, never from the model.
+- **Grounded GenAI assistant** with **English / हिंदी** answers and **voice input** (Web Speech API, `en-IN` / `hi-IN`).
+- **Live AQI dashboard**: EPA scale, WHO-guideline pollutant bars, 24 h ML forecast, best time to ventilate.
+- **Add the safe window to your calendar**: an RFC 5545 `.ics` file generated in the browser.
+- **Compare winter hotspots**: eight cities ranked by AQI; select one to switch.
+- **What-if simulator**: purifier, windows, cooking fuel, masks and commute, showing inhaled dose, CO₂e and savings.
+- **Routines & swaps hub**, **community smog reports** (one vote per household) and a **personal impact tracker** with streaks.
+- **Model lab**: forecaster R², MAE, RMSE, feature importances and the equations used.
+- Light and dark themes that follow the OS, plus a responsive layout down to 375 px.
 
 ## Architecture
 
@@ -27,15 +41,23 @@ Deployed as one container on Google Cloud Run · JSON logs → Cloud Logging
 
 | Path | Responsibility |
 |---|---|
-| `backend/main.py` | Routes, rate limiting, error envelope, middleware, app lifespan |
+| `backend/main.py` | App assembly: middleware, lifespan, error handlers, static files |
+| `backend/api/routes.py`, `api/limits.py` | HTTP handlers; rate limiters and client-IP resolution |
+| `backend/models.py` | Typed payloads (`TypedDict`s) shared across the backend; checked with **mypy --strict** |
 | `backend/config.py` | All settings from environment variables (nothing secret in code) |
-| `backend/validation.py` | Allow-list validation for every input (lengths, ranges, enums, UUIDs, body size) |
+| `backend/validation.py` | Allow-list validation for every input (lengths, ranges, enums, UUIDs, languages, body size) |
 | `backend/security.py` | CSP and security headers, sliding-window rate limiter |
-| `backend/ai/genai_engine.py` | Gemini integration, grounded system instruction, safety settings, fallback |
+| `backend/ai/gemini.py` | Gemini client (v1beta), model fallback chain, retry on transient errors, safe status diagnostics |
+| `backend/ai/prompts.py` | Grounded system instructions, Hindi instruction, briefing JSON schema |
+| `backend/ai/briefing.py` | Structured daily briefing: strict validation, local fallback, 10-minute cache |
+| `backend/ai/local_engine.py` | Deterministic grounded fallback for chat and briefing |
 | `backend/ai/ml_model.py` | Smog forecaster (R², MAE, RMSE, feature importances) + indoor mass-balance simulator |
-| `backend/services/air_data.py` | Live telemetry, city-local time alignment, caching, calibrated offline fallback |
-| `backend/services/impact_engine.py` | Personalised recommendations and what-if impact maths |
+| `backend/services/air_data.py`, `cities.py`, `data/cities.json` | Live telemetry, city-local time, caching, calibrated fallback; city presets kept as data |
+| `backend/services/impact_engine.py` | Registry of small recommendation builders, plus the what-if maths |
+| `backend/services/compare.py` | Concurrent multi-city comparison |
 | `backend/services/storage.py` | Parameterised SQLite, per-client isolation, one vote per client |
+| `frontend/src/hooks/` | `useCityData`, `useBriefing`, `useCompareCities`, `useSpeechRecognition`, `useTheme`, `useLanguage`, … |
+| `frontend/src/components/{overview,assistant,community,layout}/` | Feature-focused components built on a token-based design system (`ui.tsx`) |
 
 ## Security
 
@@ -63,18 +85,24 @@ Semantic landmarks and skip link · WAI-ARIA tabs with keyboard navigation · la
 
 ## Testing
 
+| Suite | Tests | Coverage | Gate in CI |
+|---|---|---|---|
+| Backend (pytest; network and Gemini mocked) | 179 | ~98% | ≥ 90% |
+| Frontend (Vitest + Testing Library + axe) | 173 | ~96% statements, ~97% lines, ~90% branches | ≥ 90% statements/lines/functions, ≥ 85% branches |
+
 ```powershell
-# Backend (93 tests, ~96% coverage; network and Gemini are mocked)
+# Backend
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements-dev.txt
-.\.venv\Scripts\python -m pytest --cov
-.\.venv\Scripts\ruff check backend tests
+.\.venv\Scripts\ruff check backend tests; .\.venv\Scripts\mypy backend; .\.venv\Scripts\pytest --cov
 
 # Frontend
-cd frontend; npm ci; npm run lint; npm test; npm run build   # 54 tests incl. axe accessibility checks
+cd frontend; npm ci; npm run lint; npx tsc -b; npm run test:coverage; npm run build
 ```
 
-CI (`.github/workflows/ci.yml`) runs lint, format check, tests (with a coverage gate) and the build on every push.
+The tests cover the API contract, validation and security headers, rate limiting, per-client isolation, the Gemini fallback chain and error classification, structured-briefing validation, the ML forecaster and simulator, accessibility (axe), keyboard interaction, stale-request cancellation, the `.ics` generator, voice input and theme/language persistence.
+
+CI (`.github/workflows/ci.yml`) runs ruff, ruff format, **mypy --strict**, pytest with a coverage gate, ESLint (including jsx-a11y), `tsc`, Vitest with coverage thresholds, and the production build on every push.
 
 ## Run locally
 

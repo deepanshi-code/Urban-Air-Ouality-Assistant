@@ -56,6 +56,7 @@ class Settings:
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    """Resolve settings from the environment once per process."""
     origins = tuple(o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip())
     return Settings(
         gemini_api_key=(os.getenv("GEMINI_API_KEY") or "").strip() or None,

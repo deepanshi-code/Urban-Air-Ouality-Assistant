@@ -2,6 +2,8 @@ import { expect, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type {
   AirQualityData,
+  CompareResponse,
+  DailyBriefing,
   ForecastPoint,
   HealthStatus,
   HouseholdProfile,
@@ -10,6 +12,7 @@ import type {
   TrackerState,
   WhatIfResult,
 } from '../types/air';
+import type { SpeechRecognitionConstructor, SpeechRecognitionLike, SpeechWindow } from '../types/speech';
 
 /** Runs axe on a rendered fragment. Page-level / layout-dependent rules are disabled for jsdom. */
 export async function expectNoA11yViolations(container: Element): Promise<void> {
@@ -197,4 +200,74 @@ export const whatIfFixture: WhatIfResult = {
     { time_label: '19:00', outdoor_pm25: 170, baseline_indoor_pm25: 100, optimized_indoor_pm25: 32, is_ventilation_safe: false },
     { time_label: '20:00', outdoor_pm25: 90, baseline_indoor_pm25: 70, optimized_indoor_pm25: 25, is_ventilation_safe: true },
   ],
+};
+
+/** Controllable stand-in for a Web Speech API recognition instance. */
+export class FakeRecognition implements SpeechRecognitionLike {
+  lang = '';
+  continuous = true;
+  interimResults = false;
+  onresult: SpeechRecognitionLike['onresult'] = null;
+  onerror: SpeechRecognitionLike['onerror'] = null;
+  onend: SpeechRecognitionLike['onend'] = null;
+  start = vi.fn();
+  stop = vi.fn(() => this.onend?.());
+  abort = vi.fn(() => this.onend?.());
+
+  emitResult(chunks: string[]): void {
+    const results = chunks.map((transcript) => Object.assign([{ transcript }], { isFinal: true }));
+    this.onresult?.({ results });
+  }
+
+  emitError(error: string): void {
+    this.onerror?.({ error });
+    this.onend?.();
+  }
+}
+
+/**
+ * Installs a fake `webkitSpeechRecognition` (or the unprefixed name) on window.
+ * `setup.ts` removes it after each test.
+ */
+export function installSpeechMock(name: 'webkitSpeechRecognition' | 'SpeechRecognition' = 'webkitSpeechRecognition') {
+  const instances: FakeRecognition[] = [];
+  const Ctor = vi.fn(function (this: unknown) {
+    const instance = new FakeRecognition();
+    instances.push(instance);
+    return instance;
+  }) as unknown as SpeechRecognitionConstructor;
+  (window as unknown as SpeechWindow)[name] = Ctor;
+  return {
+    Ctor,
+    instances,
+    last: (): FakeRecognition => {
+      const instance = instances[instances.length - 1];
+      if (!instance) throw new Error('No recognition instance was created');
+      return instance;
+    },
+  };
+}
+
+export const briefingFixture: DailyBriefing = {
+  generated_by: 'gemini',
+  engine: 'gemini-2.5-flash',
+  language: 'en',
+  headline: 'Keep windows shut until 22:00',
+  summary: 'Smog peaks at 20:00; ventilate briefly after 22:00.',
+  risk_level: 'high',
+  actions: [
+    { title: 'Seal the bedroom', when: '18:00–22:00', why: 'Peak inversion traps PM2.5.', impact: '−40% night dose' },
+    { title: 'Ventilate briefly', when: '22:00–23:00', why: 'Cleanest forecast hour.', impact: 'Flushes CO₂' },
+    { title: 'N95 for the commute', when: '08:30', why: 'AQI stays above 200.', impact: '−90% inhaled PM2.5' },
+  ],
+};
+
+export const compareFixture: CompareResponse = {
+  cities: [
+    { name: 'London', country: 'United Kingdom', us_aqi: 42, category: 'Good', pm25: 9, data_source: 'open-meteo-live', safe_window: '13:00–16:00', peak: { time_label: '08:00', aqi: 60 } },
+    { name: 'New Delhi', country: 'India', us_aqi: 212, category: 'Very Unhealthy', pm25: 145, data_source: 'open-meteo-live', safe_window: '22:00–23:00', peak: { time_label: '20:00', aqi: 260 } },
+    { name: 'Lahore', country: 'Pakistan', us_aqi: 320, category: 'Hazardous', pm25: 260, data_source: 'model', safe_window: '14:00–15:00', peak: { time_label: '21:00', aqi: 380 } },
+  ],
+  cleanest: 'London',
+  most_polluted: 'Lahore',
 };

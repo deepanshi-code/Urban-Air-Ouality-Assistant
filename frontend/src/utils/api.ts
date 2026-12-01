@@ -1,10 +1,13 @@
 import { LIMITS, type ReportType, type Severity } from '../constants';
 import type {
   AirQualityData,
+  AnswerLanguage,
   ChatResponse,
   ChatTurn,
   CitySearchResult,
   CommunityReport,
+  CompareResponse,
+  DailyBriefing,
   HealthStatus,
   HouseholdProfile,
   LocationPayload,
@@ -174,6 +177,7 @@ export const api = {
       location: LocationPayload;
       profile: HouseholdProfile;
       history: ReadonlyArray<ChatTurn>;
+      language?: AnswerLanguage;
     },
     signal?: AbortSignal,
   ) =>
@@ -184,9 +188,21 @@ export const api = {
         location: payload.location,
         profile: payload.profile,
         history: buildChatHistory(payload.history),
+        ...(payload.language ? { language: payload.language } : {}),
       },
       signal,
     }),
+
+  getBriefing: (
+    payload: { location: LocationPayload; profile: HouseholdProfile; language: AnswerLanguage },
+    signal?: AbortSignal,
+  ) => jsonRequest<DailyBriefing>('/api/briefing', { method: 'POST', body: payload, signal }),
+
+  compareCities: (cities: ReadonlyArray<string> = [], signal?: AbortSignal) => {
+    const names = cities.map((c) => c.trim()).filter(Boolean);
+    const qs = names.length ? `?cities=${encodeURIComponent(names.join(','))}` : '';
+    return jsonRequest<CompareResponse>(`/api/compare${qs}`, { signal });
+  },
 
   getProfile: () => jsonRequest<HouseholdProfile>('/api/profile'),
 

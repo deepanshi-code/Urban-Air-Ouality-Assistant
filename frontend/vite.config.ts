@@ -18,11 +18,32 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     restoreMocks: true,
+    // jsdom + axe start-up is heavy; a bounded worker pool avoids the 60 s worker start-up
+    // timeout (an unhandled pool error that fails the run) on slow or busy CI machines.
+    pool: 'forks',
+    maxWorkers: 3,
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+    teardownTimeout: 20_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'src/main.tsx', 'src/vite-env.d.ts'],
-      reporter: ['text-summary', 'text', 'html'],
+      exclude: [
+        'src/**/*.test.{ts,tsx}',
+        'src/test/**',
+        'src/main.tsx',
+        'src/vite-env.d.ts',
+        // Type-only modules: no runtime code to cover.
+        'src/types/**',
+      ],
+      reporter: ['text-summary', 'text', 'html', 'lcov'],
+      reportsDirectory: './coverage',
+      thresholds: {
+        statements: 90,
+        lines: 90,
+        functions: 90,
+        branches: 85,
+      },
     },
   },
 });

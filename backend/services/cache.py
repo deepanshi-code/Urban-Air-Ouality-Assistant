@@ -18,6 +18,7 @@ class TTLCache(Generic[V]):
         self._data: OrderedDict[str, tuple[float, V]] = OrderedDict()
 
     def get(self, key: str, now: float | None = None) -> V | None:
+        """Return the live value for key (refreshing its LRU position), or None if absent/expired."""
         now = time.monotonic() if now is None else now
         item = self._data.get(key)
         if item is None:
@@ -30,6 +31,7 @@ class TTLCache(Generic[V]):
         return value
 
     def set(self, key: str, value: V, now: float | None = None) -> None:
+        """Store value for ttl seconds, evicting least-recently-used entries beyond max_entries."""
         now = time.monotonic() if now is None else now
         self._data[key] = (now + self.ttl, value)
         self._data.move_to_end(key)
@@ -37,6 +39,7 @@ class TTLCache(Generic[V]):
             self._data.popitem(last=False)
 
     def clear(self) -> None:
+        """Remove every entry."""
         self._data.clear()
 
     def __len__(self) -> int:

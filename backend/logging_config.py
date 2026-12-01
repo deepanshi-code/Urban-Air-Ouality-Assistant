@@ -14,7 +14,10 @@ from datetime import UTC, datetime
 
 
 class CloudLoggingFormatter(logging.Formatter):
+    """Format records as single-line JSON understood by Cloud Logging."""
+
     def format(self, record: logging.LogRecord) -> str:
+        """Serialise one record (with stack trace when present) as JSON."""
         entry = {
             "severity": record.levelname,
             "message": record.getMessage(),
@@ -27,6 +30,7 @@ class CloudLoggingFormatter(logging.Formatter):
 
 
 def configure_logging(level: int = logging.INFO) -> None:
+    """Route the app's "uaqa" loggers to stdout as structured JSON."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(CloudLoggingFormatter())
     root = logging.getLogger("uaqa")

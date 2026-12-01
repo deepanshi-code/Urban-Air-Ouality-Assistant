@@ -10,13 +10,25 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 import httpx
 
 from backend.ai.ml_model import ml_engine, pm25_to_us_aqi
 from backend.config import get_settings
+from backend.models import AirQualityData, AqiMetadata, CityPreset, CitySummary, Pollutant
 from backend.services.cache import TTLCache
+from backend.services.cities import CURATED_CITIES
+
+__all__ = [
+    "CURATED_CITIES",
+    "clear_caches",
+    "close_http_client",
+    "fetch_air_quality",
+    "get_aqi_metadata",
+    "get_http_client",
+    "search_cities",
+]
 
 logger = logging.getLogger("uaqa.air_data")
 
@@ -25,160 +37,34 @@ WEATHER_URL = "https://api.open-meteo.com/v1/forecast"
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
 _http_client: httpx.AsyncClient | None = None
-_air_cache: TTLCache[dict[str, Any]] = TTLCache(ttl_seconds=get_settings().cache_ttl_seconds)
-_geo_cache: TTLCache[list[dict[str, Any]]] = TTLCache(ttl_seconds=3600)
+_air_cache: TTLCache[AirQualityData] = TTLCache(ttl_seconds=get_settings().cache_ttl_seconds)
+_geo_cache: TTLCache[list[CitySummary]] = TTLCache(ttl_seconds=3600)
 
 
-CURATED_CITIES: list[dict[str, Any]] = [
-    {
-        "name": "New Delhi",
-        "utc_offset_hours": 5.5,
-        "country": "India",
-        "region": "Delhi NCR",
-        "lat": 28.6139,
-        "lon": 77.2090,
-        "fallback_pm25": 168.0,
-        "fallback_pm10": 265.0,
-        "fallback_no2": 64.0,
-        "fallback_o3": 38.0,
-        "fallback_so2": 18.0,
-        "fallback_co": 1450.0,
-        "fallback_temp_c": 12.5,
-        "fallback_humidity": 76.0,
-        "fallback_wind_kmh": 5.2,
-        "winter_note": "Severe winter thermal inversion + regional crop residue & vehicular smog.",
-    },
-    {
-        "name": "Lahore",
-        "utc_offset_hours": 5,
-        "country": "Pakistan",
-        "region": "Punjab",
-        "lat": 31.5204,
-        "lon": 74.3587,
-        "fallback_pm25": 192.0,
-        "fallback_pm10": 298.0,
-        "fallback_no2": 58.0,
-        "fallback_o3": 34.0,
-        "fallback_so2": 22.0,
-        "fallback_co": 1620.0,
-        "fallback_temp_c": 13.0,
-        "fallback_humidity": 81.0,
-        "fallback_wind_kmh": 4.1,
-        "winter_note": "Dense Indo-Gangetic basin fog mixing with urban diesel & brick-kiln plumes.",
-    },
-    {
-        "name": "Beijing",
-        "utc_offset_hours": 8,
-        "country": "China",
-        "region": "North China Plain",
-        "lat": 39.9042,
-        "lon": 116.4074,
-        "fallback_pm25": 74.0,
-        "fallback_pm10": 118.0,
-        "fallback_no2": 48.0,
-        "fallback_o3": 44.0,
-        "fallback_so2": 11.0,
-        "fallback_co": 880.0,
-        "fallback_temp_c": 3.5,
-        "fallback_humidity": 58.0,
-        "fallback_wind_kmh": 8.4,
-        "winter_note": "Cold continental high-pressure inversions trapping winter heating particulates.",
-    },
-    {
-        "name": "London",
-        "utc_offset_hours": 0,
-        "country": "United Kingdom",
-        "region": "Greater London",
-        "lat": 51.5074,
-        "lon": -0.1278,
-        "fallback_pm25": 24.5,
-        "fallback_pm10": 38.0,
-        "fallback_no2": 39.0,
-        "fallback_o3": 49.0,
-        "fallback_so2": 5.0,
-        "fallback_co": 410.0,
-        "fallback_temp_c": 6.8,
-        "fallback_humidity": 82.0,
-        "fallback_wind_kmh": 14.5,
-        "winter_note": "Wood-burning stoves and damp winter traffic NO2 pockets along urban canyons.",
-    },
-    {
-        "name": "Los Angeles",
-        "utc_offset_hours": -8,
-        "country": "United States",
-        "region": "California Basin",
-        "lat": 34.0522,
-        "lon": -118.2437,
-        "fallback_pm25": 38.0,
-        "fallback_pm10": 62.0,
-        "fallback_no2": 46.0,
-        "fallback_o3": 78.0,
-        "fallback_so2": 4.5,
-        "fallback_co": 620.0,
-        "fallback_temp_c": 16.5,
-        "fallback_humidity": 52.0,
-        "fallback_wind_kmh": 9.2,
-        "winter_note": "Mountain-ringed basin inversion trapping freeway NO2 and photochemical haze.",
-    },
-    {
-        "name": "Krakow",
-        "utc_offset_hours": 1,
-        "country": "Poland",
-        "region": "Lesser Poland",
-        "lat": 50.0647,
-        "lon": 19.9450,
-        "fallback_pm25": 68.0,
-        "fallback_pm10": 95.0,
-        "fallback_no2": 34.0,
-        "fallback_o3": 32.0,
-        "fallback_so2": 19.0,
-        "fallback_co": 920.0,
-        "fallback_temp_c": 1.2,
-        "fallback_humidity": 79.0,
-        "fallback_wind_kmh": 6.0,
-        "winter_note": "Vistula river valley fog trapping suburban solid-fuel heating smoke.",
-    },
-    {
-        "name": "Mexico City",
-        "utc_offset_hours": -6,
-        "country": "Mexico",
-        "region": "CDMX Valley",
-        "lat": 19.4326,
-        "lon": -99.1332,
-        "fallback_pm25": 49.0,
-        "fallback_pm10": 84.0,
-        "fallback_no2": 52.0,
-        "fallback_o3": 92.0,
-        "fallback_so2": 12.0,
-        "fallback_co": 780.0,
-        "fallback_temp_c": 15.0,
-        "fallback_humidity": 48.0,
-        "fallback_wind_kmh": 7.5,
-        "winter_note": "High-altitude valley thermal inversion concentrating morning exhaust and midday ozone.",
-    },
-    {
-        "name": "Seoul",
-        "utc_offset_hours": 9,
-        "country": "South Korea",
-        "region": "Seoul Capital",
-        "lat": 37.5665,
-        "lon": 126.9780,
-        "fallback_pm25": 42.0,
-        "fallback_pm10": 72.0,
-        "fallback_no2": 43.0,
-        "fallback_o3": 46.0,
-        "fallback_so2": 7.5,
-        "fallback_co": 590.0,
-        "fallback_temp_c": 4.0,
-        "fallback_humidity": 61.0,
-        "fallback_wind_kmh": 10.1,
-        "winter_note": "Winter westerly fine-dust events combined with dense metropolitan traffic.",
-    },
-]
+class Readings(TypedDict):
+    """Raw current readings (live or calibrated fallback) before enrichment."""
+
+    pm25: float
+    pm10: float
+    no2: float
+    o3: float
+    so2: float
+    co: float
+    us_aqi: int
+    temp_c: float
+    humidity: float
+    wind_kmh: float
+    hourly_pm25: list[float] | None
 
 
-def get_aqi_metadata(aqi: int) -> dict[str, Any]:
-    """Return EPA severity category, UI accent token, cigarette equivalent, and guidance."""
+class LiveReadings(Readings):
+    """Live readings additionally carry the location's UTC offset."""
+
+    utc_offset_seconds: int
+
+
+def get_aqi_metadata(aqi: int) -> AqiMetadata:
+    """Return EPA severity category, UI accent token, and plain-language guidance."""
     if aqi <= 50:
         return {
             "category": "Good",
@@ -228,7 +114,7 @@ def get_aqi_metadata(aqi: int) -> dict[str, Any]:
     }
 
 
-def _preset_summary(c: dict[str, Any]) -> dict[str, Any]:
+def _preset_summary(c: CityPreset) -> CitySummary:
     return {
         "name": c["name"],
         "country": c["country"],
@@ -239,7 +125,7 @@ def _preset_summary(c: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _find_curated_city(city_name: str | None = None, lat: float | None = None, lon: float | None = None) -> dict[str, Any]:
+def _find_curated_city(city_name: str | None = None, lat: float | None = None, lon: float | None = None) -> CityPreset:
     """Match a curated preset by name/region, else the geographically nearest preset."""
     if city_name:
         q = city_name.strip().lower()
@@ -250,10 +136,7 @@ def _find_curated_city(city_name: str | None = None, lat: float | None = None, l
             if len(q) >= 3 and (q in c["name"].lower() or q in c["region"].lower()):
                 return c
     if lat is not None and lon is not None:
-        return min(
-            CURATED_CITIES,
-            key=lambda c: (c["lat"] - lat) ** 2 + (c["lon"] - lon) ** 2,
-        )
+        return min(CURATED_CITIES, key=lambda c: (c["lat"] - lat) ** 2 + (c["lon"] - lon) ** 2)
     return CURATED_CITIES[0]
 
 
@@ -270,6 +153,7 @@ def get_http_client() -> httpx.AsyncClient:
 
 
 async def close_http_client() -> None:
+    """Close the pooled HTTP client (called on application shutdown)."""
     global _http_client
     if _http_client is not None and not _http_client.is_closed:
         await _http_client.aclose()
@@ -277,11 +161,26 @@ async def close_http_client() -> None:
 
 
 def clear_caches() -> None:
+    """Drop all cached telemetry and geocoding results."""
     _air_cache.clear()
     _geo_cache.clear()
 
 
-async def search_cities(query: str) -> list[dict[str, Any]]:
+def _parse_geocoder_results(payload: Any, query: str) -> list[CitySummary]:
+    return [
+        {
+            "name": item.get("name", query),
+            "country": item.get("country", ""),
+            "region": item.get("admin1", ""),
+            "lat": round(float(item["latitude"]), 4),
+            "lon": round(float(item["longitude"]), 4),
+            "preset": False,
+        }
+        for item in payload.get("results", [])
+    ]
+
+
+async def search_cities(query: str) -> list[CitySummary]:
     """Search global cities via Open-Meteo Geocoding, falling back to curated presets."""
     q = query.strip()
     if not q:
@@ -305,17 +204,7 @@ async def search_cities(query: str) -> list[dict[str, Any]]:
                 params={"name": q, "count": 6, "language": "en", "format": "json"},
             )
             resp.raise_for_status()
-            results = [
-                {
-                    "name": item.get("name", q),
-                    "country": item.get("country", ""),
-                    "region": item.get("admin1", ""),
-                    "lat": round(float(item["latitude"]), 4),
-                    "lon": round(float(item["longitude"]), 4),
-                    "preset": False,
-                }
-                for item in resp.json().get("results", [])
-            ]
+            results = _parse_geocoder_results(resp.json(), q)
             if results:
                 _geo_cache.set(ql, results)
                 return results
@@ -337,7 +226,30 @@ def _align_hourly_to_now(times: list[str], values: list[Any], current_time: str 
     return window or None
 
 
-async def _fetch_live_readings(lat: float, lon: float) -> dict[str, Any] | None:
+def _parse_live_readings(aq_json: Any, wx_json: Any) -> LiveReadings | None:
+    cur_aq = aq_json.get("current", {})
+    cur_wx = wx_json.get("current", {})
+    if cur_aq.get("pm2_5") is None:
+        return None
+    pm25 = round(float(cur_aq["pm2_5"]), 1)
+    hourly = aq_json.get("hourly", {})
+    return {
+        "pm25": pm25,
+        "pm10": round(float(cur_aq.get("pm10") or pm25 * 1.5), 1),
+        "no2": round(float(cur_aq.get("nitrogen_dioxide") or 0.0), 1),
+        "o3": round(float(cur_aq.get("ozone") or 0.0), 1),
+        "so2": round(float(cur_aq.get("sulphur_dioxide") or 0.0), 1),
+        "co": round(float(cur_aq.get("carbon_monoxide") or 0.0), 1),
+        "us_aqi": int(cur_aq.get("us_aqi") or pm25_to_us_aqi(pm25)),
+        "temp_c": round(float(cur_wx.get("temperature_2m") or 12.0), 1),
+        "humidity": round(float(cur_wx.get("relative_humidity_2m") or 65.0), 0),
+        "wind_kmh": round(float(cur_wx.get("wind_speed_10m") or 8.0), 1),
+        "utc_offset_seconds": int(aq_json.get("utc_offset_seconds", 0)),
+        "hourly_pm25": _align_hourly_to_now(hourly.get("time", []), hourly.get("pm2_5", []), cur_aq.get("time")),
+    }
+
+
+async def _fetch_live_readings(lat: float, lon: float) -> LiveReadings | None:
     """Fetch current air-quality + weather from Open-Meteo concurrently. None on any failure."""
     client = get_http_client()
     try:
@@ -365,28 +277,7 @@ async def _fetch_live_readings(lat: float, lon: float) -> dict[str, Any] | None:
         )
         aq_resp.raise_for_status()
         wx_resp.raise_for_status()
-        aq_json = aq_resp.json()
-        wx_json = wx_resp.json()
-        cur_aq = aq_json.get("current", {})
-        cur_wx = wx_json.get("current", {})
-        if cur_aq.get("pm2_5") is None:
-            return None
-        pm25 = round(float(cur_aq["pm2_5"]), 1)
-        hourly = aq_json.get("hourly", {})
-        return {
-            "pm25": pm25,
-            "pm10": round(float(cur_aq.get("pm10") or pm25 * 1.5), 1),
-            "no2": round(float(cur_aq.get("nitrogen_dioxide") or 0.0), 1),
-            "o3": round(float(cur_aq.get("ozone") or 0.0), 1),
-            "so2": round(float(cur_aq.get("sulphur_dioxide") or 0.0), 1),
-            "co": round(float(cur_aq.get("carbon_monoxide") or 0.0), 1),
-            "us_aqi": int(cur_aq.get("us_aqi") or pm25_to_us_aqi(pm25)),
-            "temp_c": round(float(cur_wx.get("temperature_2m") or 12.0), 1),
-            "humidity": round(float(cur_wx.get("relative_humidity_2m") or 65.0), 0),
-            "wind_kmh": round(float(cur_wx.get("wind_speed_10m") or 8.0), 1),
-            "utc_offset_seconds": int(aq_json.get("utc_offset_seconds", 0)),
-            "hourly_pm25": _align_hourly_to_now(hourly.get("time", []), hourly.get("pm2_5", []), cur_aq.get("time")),
-        }
+        return _parse_live_readings(aq_resp.json(), wx_resp.json())
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         logger.warning("Open-Meteo fetch failed for (%s, %s): %s", lat, lon, exc)
         return None
@@ -397,7 +288,7 @@ def _local_now(utc_offset_seconds: float) -> datetime:
     return (datetime.now(UTC) + timedelta(seconds=utc_offset_seconds)).replace(tzinfo=None)
 
 
-def _fallback_readings(preset: dict[str, Any]) -> dict[str, Any]:
+def _fallback_readings(preset: CityPreset) -> Readings:
     return {
         "pm25": preset["fallback_pm25"],
         "pm10": preset["fallback_pm10"],
@@ -413,61 +304,28 @@ def _fallback_readings(preset: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _build_pollutants(r: dict[str, Any]) -> list[dict[str, Any]]:
+def _pollutant(key: str, name: str, value: float, who_limit: float, role: str) -> Pollutant:
+    return {
+        "key": key,
+        "name": name,
+        "value": value,
+        "unit": "µg/m³",
+        "who_limit": who_limit,
+        "role": role,
+        "who_multiple": round(value / who_limit, 1),
+    }
+
+
+def _build_pollutants(r: Readings) -> list[Pollutant]:
     """Pollutant table compared against WHO 2021 air quality guideline levels."""
-    pollutants = [
-        {
-            "key": "pm25",
-            "name": "PM2.5",
-            "value": r["pm25"],
-            "unit": "µg/m³",
-            "who_limit": 15.0,
-            "role": "Fine soot & smog particles penetrating deep into alveoli & bloodstream",
-        },
-        {
-            "key": "pm10",
-            "name": "PM10",
-            "value": r["pm10"],
-            "unit": "µg/m³",
-            "who_limit": 45.0,
-            "role": "Coarse road dust, construction silica, and ash irritating airways",
-        },
-        {
-            "key": "no2",
-            "name": "NO₂",
-            "value": r["no2"],
-            "unit": "µg/m³",
-            "who_limit": 25.0,
-            "role": "Traffic exhaust & gas-stove combustion gas triggering asthma",
-        },
-        {
-            "key": "o3",
-            "name": "O₃",
-            "value": r["o3"],
-            "unit": "µg/m³",
-            "who_limit": 100.0,
-            "role": "Ground-level ozone formed by sunlight reacting with vehicle emissions",
-        },
-        {
-            "key": "so2",
-            "name": "SO₂",
-            "value": r["so2"],
-            "unit": "µg/m³",
-            "who_limit": 40.0,
-            "role": "Industrial & coal/diesel sulfur emissions causing bronchospasm",
-        },
-        {
-            "key": "co",
-            "name": "CO",
-            "value": r["co"],
-            "unit": "µg/m³",
-            "who_limit": 4000.0,
-            "role": "Incomplete combustion gas reducing oxygen delivery in blood",
-        },
+    return [
+        _pollutant("pm25", "PM2.5", r["pm25"], 15.0, "Fine soot & smog particles penetrating deep into alveoli & bloodstream"),
+        _pollutant("pm10", "PM10", r["pm10"], 45.0, "Coarse road dust, construction silica, and ash irritating airways"),
+        _pollutant("no2", "NO₂", r["no2"], 25.0, "Traffic exhaust & gas-stove combustion gas triggering asthma"),
+        _pollutant("o3", "O₃", r["o3"], 100.0, "Ground-level ozone formed by sunlight reacting with vehicle emissions"),
+        _pollutant("so2", "SO₂", r["so2"], 40.0, "Industrial & coal/diesel sulfur emissions causing bronchospasm"),
+        _pollutant("co", "CO", r["co"], 4000.0, "Incomplete combustion gas reducing oxygen delivery in blood"),
     ]
-    for p in pollutants:
-        p["who_multiple"] = round(p["value"] / p["who_limit"], 1)
-    return pollutants
 
 
 async def fetch_air_quality(
@@ -475,7 +333,7 @@ async def fetch_air_quality(
     lat: float | None = None,
     lon: float | None = None,
     country: str | None = None,
-) -> dict[str, Any]:
+) -> AirQualityData:
     """
     Return live (or calibrated fallback) telemetry plus the ML 24h forecast for a location.
 
@@ -503,6 +361,7 @@ async def fetch_air_quality(
             target_lon = matches[0]["lon"]
 
     live = None if get_settings().offline_mode else await _fetch_live_readings(target_lat, target_lon)
+    readings: Readings
     if live:
         data_source = "open-meteo-live"
         readings = live
@@ -528,7 +387,7 @@ async def fetch_air_quality(
     pollutants = _build_pollutants(readings)
     dominant = max(pollutants, key=lambda p: p["who_multiple"])["name"]
 
-    result = {
+    result: AirQualityData = {
         "location": {
             "name": target_name,
             "country": target_country or preset["country"],
