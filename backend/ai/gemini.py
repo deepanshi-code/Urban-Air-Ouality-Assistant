@@ -38,6 +38,13 @@ UNAVAILABLE_RETRY_DELAY_SECONDS = 1.0
 MODEL_COOLDOWN_SECONDS = 600.0
 _cooldown_until: dict[str, float] = {}
 
+# Model discovery: ask the API which Flash models this key can use, so retired names never strand us.
+DISCOVERY_TTL_SECONDS = 6 * 3600.0
+DISCOVERY_RETRY_SECONDS = 300.0
+MAX_DISCOVERED_MODELS = 4
+_NON_TEXT_MODEL_MARKERS = ("image", "tts", "audio", "live", "embedding", "robotics", "computer-use", "exp")
+_discovered: tuple[float, tuple[str, ...]] | None = None
+
 SAFETY_SETTINGS = [
     types.SafetySetting(category=category, threshold=types.HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE)
     for category in (
@@ -51,7 +58,8 @@ SAFETY_SETTINGS = [
 _AUTH_MARKERS = ("API_KEY", "API KEY", "PERMISSION_DENIED", "UNAUTHENTICATED")
 _QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "QUOTA")
 _UNAVAILABLE_MARKERS = ("INTERNAL", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED")
-_MODEL_MISSING_MARKERS = ("NOT_FOUND", "IS NOT SUPPORTED")
+# Google's 404 wording; a bare "is not supported" also appears in 400s for unsupported *settings*.
+_MODEL_MISSING_MARKERS = ("NOT_FOUND", "NOT SUPPORTED FOR GENERATECONTENT")
 
 
 @dataclass(frozen=True)
@@ -148,18 +156,73 @@ def get_genai_client(settings: Settings) -> genai.Client | None:
 
 def config_for_model(model: str, config: types.GenerateContentConfig) -> types.GenerateContentConfig:
     """
-    Disable "thinking" on 2.5 Flash models: grounded advice doesn't need extended reasoning, and
-    thinking adds many seconds of latency (it caused timeouts on the free hosting tier).
-    Other models keep their defaults because not all of them accept a zero thinking budget.
+    Keep "thinking" as light as each model allows: grounded advice doesn't need extended reasoning,
+    and heavy thinking caused timeouts on the free hosting tier.
+
+    2.5-generation models take a zero thinking budget; newer models take a thinking level instead
+    (MINIMAL for Flash, LOW otherwise). If a model rejects the setting, `generate_text` retries
+    with the caller's original config.
     """
-    if "2.5-flash" in model:
-        return config.model_copy(update={"thinking_config": types.ThinkingConfig(thinking_budget=0)})
-    return config
+    if "2.5" in model:
+        thinking = types.ThinkingConfig(thinking_budget=0)
+    else:
+        level = types.ThinkingLevel.MINIMAL if "flash" in model else types.ThinkingLevel.LOW
+        thinking = types.ThinkingConfig(thinking_level=level)
+    return config.model_copy(update={"thinking_config": thinking})
 
 
-def candidate_models(configured: str) -> list[str]:
-    """Configured model first, then stable fallbacks (guards against model retirement), without duplicates."""
-    return list(dict.fromkeys((configured, *_FALLBACK_CHAIN)))
+def _model_version(name: str) -> float:
+    match = re.search(r"gemini-(\d+(?:\.\d+)?)", name)
+    return float(match.group(1)) if match else 0.0
+
+
+def rank_discovered(names: list[str]) -> list[str]:
+    """
+    Order usable Flash models: stable before preview, full Flash before Lite, newest version first.
+    Non-text models (image, audio, embeddings, …) are dropped.
+    """
+    usable = {n for n in names if "flash" in n and not any(m in n for m in _NON_TEXT_MODEL_MARKERS)}
+    return sorted(usable, key=lambda n: ("preview" in n, "lite" in n, -_model_version(n), n))[:MAX_DISCOVERED_MODELS]
+
+
+async def discover_models(client: genai.Client, now: float | None = None) -> list[str]:
+    """
+    Flash models this key can call with generateContent, ranked by `rank_discovered`. Cached for
+    six hours; a failed lookup is retried after five minutes and never breaks a request.
+    """
+    global _discovered
+    now = time.monotonic() if now is None else now
+    if _discovered is not None and now < _discovered[0]:
+        return list(_discovered[1])
+    names: list[str] = []
+    expires = now + DISCOVERY_TTL_SECONDS
+    try:
+        pager = await asyncio.wait_for(client.aio.models.list(), timeout=10)
+        async for model in pager:
+            if "generateContent" in (model.supported_actions or []):
+                names.append((model.name or "").removeprefix("models/"))
+    except Exception as exc:  # discovery is best-effort; the static fallback chain still applies
+        logger.warning("Gemini model discovery failed (%s); using the static fallback chain.", type(exc).__name__)
+        expires = now + DISCOVERY_RETRY_SECONDS
+    ranked = rank_discovered(names)
+    _discovered = (expires, tuple(ranked))
+    return ranked
+
+
+def discovered_models() -> list[str]:
+    """Most recently discovered usable models (for the health endpoint); empty before the first call."""
+    return list(_discovered[1]) if _discovered else []
+
+
+def reset_discovery() -> None:
+    """Forget discovered models (used by tests)."""
+    global _discovered
+    _discovered = None
+
+
+def candidate_models(configured: str, discovered: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """Configured model, then discovered models, then static fallbacks, without duplicates."""
+    return list(dict.fromkeys((configured, *discovered, *_FALLBACK_CHAIN)))
 
 
 def trip_breaker(model: str, now: float | None = None) -> None:
@@ -172,13 +235,13 @@ def reset_breakers() -> None:
     _cooldown_until.clear()
 
 
-def available_models(configured: str, now: float | None = None) -> list[str]:
+def available_models(configured: str, now: float | None = None, discovered: list[str] | tuple[str, ...] = ()) -> list[str]:
     """
     Candidate models not currently cooling down. If every model is cooling down, return the full
     chain anyway: trying again is better than refusing outright.
     """
     now = time.monotonic() if now is None else now
-    models = candidate_models(configured)
+    models = candidate_models(configured, discovered)
     ready = [m for m in models if _cooldown_until.get(m, 0.0) <= now]
     return ready or models
 
@@ -205,11 +268,13 @@ async def generate_text(
     retried once after a short pause before moving on; a timed-out model moves on as well. Each of
     those trips the model's circuit breaker so following requests skip it for a while.
     """
-    for model in available_models(settings.gemini_model):
+    discovered = await discover_models(client)
+    for model in available_models(settings.gemini_model, discovered=discovered):
+        model_config = config_for_model(model, config)
         for attempt in range(2):
             try:
                 response = await asyncio.wait_for(
-                    client.aio.models.generate_content(model=model, contents=contents, config=config_for_model(model, config)),
+                    client.aio.models.generate_content(model=model, contents=contents, config=model_config),
                     timeout=settings.genai_timeout_seconds,
                 )
                 text = (response.text or "").strip()
@@ -230,6 +295,9 @@ async def generate_text(
                     str(exc)[:300],
                 )
                 record_status("degraded", reason, model, exc)
+                if reason == "invalid_request" and model_config is not config:
+                    model_config = config  # the model rejected our thinking setting: retry with defaults
+                    continue
                 if reason == "unavailable" and attempt == 0:
                     await asyncio.sleep(UNAVAILABLE_RETRY_DELAY_SECONDS)
                     continue

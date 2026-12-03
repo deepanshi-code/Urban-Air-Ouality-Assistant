@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from backend.ai.briefing import generate_briefing
-from backend.ai.gemini import genai_status
+from backend.ai.gemini import discovered_models, genai_status
 from backend.ai.genai_engine import generate_assistant_response
 from backend.ai.ml_model import ml_engine
 from backend.api.limits import chat_limiter, general_limiter, rate_limited
@@ -67,7 +67,12 @@ async def health_endpoint(_request: Request) -> JSONResponse:
             "version": APP_VERSION,
             "ml_model_ready": True,
             "ml_r2": ml_engine.metrics.r2_score,
-            "genai": {"enabled": settings.genai_enabled, "model": settings.gemini_model, "last_call": genai_status()},
+            "genai": {
+                "enabled": settings.genai_enabled,
+                "model": settings.gemini_model,
+                "models_available": discovered_models(),
+                "last_call": genai_status(),
+            },
         }
     )
 

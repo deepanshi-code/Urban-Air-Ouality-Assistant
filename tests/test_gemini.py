@@ -128,7 +128,8 @@ async def test_invalid_request_does_not_retry(delhi, monkeypatch) -> None:
 
     monkeypatch.setattr(gemini, "get_genai_client", lambda _s: _client(_Models()))
     await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
-    assert calls == [KEYED.gemini_model]
+    # One retry without the thinking setting, then give up: no other models are tried.
+    assert calls == [KEYED.gemini_model, KEYED.gemini_model]
 
 
 async def test_timeout_status_records_type(delhi, monkeypatch) -> None:
@@ -155,7 +156,10 @@ def test_thinking_disabled_only_for_25_flash() -> None:
     base = types.GenerateContentConfig(temperature=0.4)
     flash = gemini.config_for_model("gemini-2.5-flash", base)
     assert flash.thinking_config is not None and flash.thinking_config.thinking_budget == 0
-    assert gemini.config_for_model("gemini-flash-latest", base).thinking_config is None
+    latest = gemini.config_for_model("gemini-flash-latest", base)
+    assert latest.thinking_config is not None and latest.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL
+    pro = gemini.config_for_model("gemini-3-pro", base)
+    assert pro.thinking_config is not None and pro.thinking_config.thinking_level == types.ThinkingLevel.LOW
     assert base.thinking_config is None  # original config is not mutated
 
 
@@ -195,3 +199,119 @@ async def test_timeout_moves_to_next_model_and_trips_breaker(monkeypatch) -> Non
     assert calls == ["gemini-flash-latest", "gemini-2.5-flash"]
     second = await gemini.generate_text(client, [], cfg, settings)
     assert second is not None and calls[-1] == "gemini-2.5-flash" and calls.count("gemini-flash-latest") == 1
+
+
+def test_rank_discovered_prefers_stable_full_flash_newest_first() -> None:
+    names = [
+        "gemini-2.5-flash",
+        "gemini-3-flash",
+        "gemini-3-flash-lite",
+        "gemini-3.5-flash-preview",
+        "gemini-3-flash-image",
+        "gemini-3-pro",
+        "text-embedding-004",
+    ]
+    assert gemini.rank_discovered(names) == [
+        "gemini-3-flash",
+        "gemini-2.5-flash",
+        "gemini-3-flash-lite",
+        "gemini-3.5-flash-preview",
+    ]
+
+
+class _ListedModel:
+    def __init__(self, name: str, actions: list[str]) -> None:
+        self.name = name
+        self.supported_actions = actions
+
+
+class _Pager:
+    def __init__(self, models: list[_ListedModel]) -> None:
+        self._models = models
+
+    def __aiter__(self):
+        async def gen():
+            for m in self._models:
+                yield m
+
+        return gen()
+
+
+def _discovery_client(models: list[_ListedModel], generate=None, fail: bool = False):
+    calls: list[str] = []
+
+    class _Models:
+        async def list(self):
+            calls.append("list")
+            if fail:
+                raise RuntimeError("network down")
+            return _Pager(models)
+
+        async def generate_content(self, *, model, contents, config):
+            calls.append(model)
+            return await generate(model, config)
+
+    return SimpleNamespace(aio=SimpleNamespace(models=_Models())), calls
+
+
+async def test_discovery_filters_ranks_and_caches() -> None:
+    client, calls = _discovery_client(
+        [
+            _ListedModel("models/gemini-3-flash", ["generateContent", "countTokens"]),
+            _ListedModel("models/gemini-3-flash-tts", ["generateContent"]),
+            _ListedModel("models/text-embedding-004", ["embedContent"]),
+        ]
+    )
+    assert await gemini.discover_models(client, now=0.0) == ["gemini-3-flash"]
+    assert await gemini.discover_models(client, now=60.0) == ["gemini-3-flash"]
+    assert calls.count("list") == 1  # cached
+    assert gemini.discovered_models() == ["gemini-3-flash"]
+    await gemini.discover_models(client, now=gemini.DISCOVERY_TTL_SECONDS + 1)
+    assert calls.count("list") == 2  # refreshed after the TTL
+
+
+async def test_discovery_failure_is_harmless_and_retried_soon() -> None:
+    client, calls = _discovery_client([], fail=True)
+    assert await gemini.discover_models(client, now=0.0) == []
+    await gemini.discover_models(client, now=gemini.DISCOVERY_RETRY_SECONDS + 1)
+    assert calls.count("list") == 2
+
+
+async def test_generate_uses_discovered_model_when_configured_ones_are_gone() -> None:
+    from google.genai import types
+
+    async def generate(model, config):
+        if model != "gemini-3-flash":
+            raise RuntimeError("404 NOT_FOUND: model is not found")
+        return SimpleNamespace(text="Ventilate 14:00-17:00.")
+
+    client, calls = _discovery_client([_ListedModel("models/gemini-3-flash", ["generateContent"])], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-2.5-flash", genai_timeout_seconds=1)
+    result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
+    assert result is not None and result.model == "gemini-3-flash"
+    assert calls[:3] == ["list", "gemini-2.5-flash", "gemini-3-flash"]
+
+
+async def test_rejected_thinking_setting_is_retried_with_defaults() -> None:
+    from google.genai import types
+
+    seen: list[object] = []
+
+    async def generate(model, config):
+        seen.append(config.thinking_config)
+        if config.thinking_config is not None:
+            raise RuntimeError("400 INVALID_ARGUMENT: thinking_level is not supported for this model")
+        return SimpleNamespace(text="Seal windows.")
+
+    client, _ = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-3-flash", genai_timeout_seconds=1)
+    result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
+    assert result is not None and result.text == "Seal windows."
+    assert seen[0] is not None and seen[1] is None
+
+
+def test_unsupported_setting_is_not_mistaken_for_missing_model() -> None:
+    err = RuntimeError("400 INVALID_ARGUMENT: Thinking level is not supported for this model.")
+    assert gemini.classify_error(err) == "invalid_request"
+    gone = RuntimeError("404 NOT_FOUND. models/x is not found for API version v1beta, or is not supported for generateContent.")
+    assert gemini.classify_error(gone) == "model_not_found"

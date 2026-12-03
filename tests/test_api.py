@@ -15,6 +15,7 @@ def test_health_reports_features(client: TestClient) -> None:
     assert body["ml_model_ready"] is True
     assert body["genai"]["enabled"] is False
     assert body["genai"]["model"] == "gemini-2.5-flash"
+    assert body["genai"]["models_available"] == []
     assert set(body["genai"]["last_call"]) == {"state", "reason", "model", "checked_at", "error_code", "error_type"}
 
 
