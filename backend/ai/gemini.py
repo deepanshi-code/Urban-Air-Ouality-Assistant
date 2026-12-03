@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -31,6 +32,11 @@ _FALLBACK_CHAIN = ("gemini-2.5-flash", FALLBACK_MODEL)
 NEXT_MODEL_REASONS = frozenset({"model_not_found", "unavailable"})
 # Pause before the single same-model retry on a transient "unavailable" error.
 UNAVAILABLE_RETRY_DELAY_SECONDS = 1.0
+# Circuit breaker: a model that times out, is overloaded or is missing is skipped for this long,
+# so only the first request after a failure pays the cost and later requests go straight to a
+# healthy model in the chain.
+MODEL_COOLDOWN_SECONDS = 600.0
+_cooldown_until: dict[str, float] = {}
 
 SAFETY_SETTINGS = [
     types.SafetySetting(category=category, threshold=types.HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE)
@@ -156,6 +162,27 @@ def candidate_models(configured: str) -> list[str]:
     return list(dict.fromkeys((configured, *_FALLBACK_CHAIN)))
 
 
+def trip_breaker(model: str, now: float | None = None) -> None:
+    """Skip `model` for MODEL_COOLDOWN_SECONDS after it failed in a way that will likely repeat."""
+    _cooldown_until[model] = (time.monotonic() if now is None else now) + MODEL_COOLDOWN_SECONDS
+
+
+def reset_breakers() -> None:
+    """Forget all cooling-down models (used by tests and on configuration changes)."""
+    _cooldown_until.clear()
+
+
+def available_models(configured: str, now: float | None = None) -> list[str]:
+    """
+    Candidate models not currently cooling down. If every model is cooling down, return the full
+    chain anyway: trying again is better than refusing outright.
+    """
+    now = time.monotonic() if now is None else now
+    models = candidate_models(configured)
+    ready = [m for m in models if _cooldown_until.get(m, 0.0) <= now]
+    return ready or models
+
+
 @dataclass(frozen=True)
 class GeminiText:
     """Non-empty text returned by a Gemini model."""
@@ -175,9 +202,10 @@ async def generate_text(
     timeout, auth/quota/request errors, empty or blocked answers, or when every model is unavailable.
 
     A missing model moves straight to the next candidate; an "unavailable" (5xx/overloaded) model is
-    retried once after a short pause before moving on.
+    retried once after a short pause before moving on; a timed-out model moves on as well. Each of
+    those trips the model's circuit breaker so following requests skip it for a while.
     """
-    for model in candidate_models(settings.gemini_model):
+    for model in available_models(settings.gemini_model):
         for attempt in range(2):
             try:
                 response = await asyncio.wait_for(
@@ -186,9 +214,10 @@ async def generate_text(
                 )
                 text = (response.text or "").strip()
             except TimeoutError as exc:
-                logger.warning("Gemini (%s) timed out after %.0fs; using local engine.", model, settings.genai_timeout_seconds)
+                logger.warning("Gemini (%s) timed out after %.0fs; trying the next model.", model, settings.genai_timeout_seconds)
                 record_status("degraded", "timeout", model, exc)
-                return None
+                trip_breaker(model)
+                break
             except Exception as exc:  # SDK raises several error types; never fail the user request.
                 # The API key travels in a request header, so it never appears in SDK error messages.
                 reason = classify_error(exc)
@@ -205,6 +234,7 @@ async def generate_text(
                     await asyncio.sleep(UNAVAILABLE_RETRY_DELAY_SECONDS)
                     continue
                 if reason in NEXT_MODEL_REASONS:
+                    trip_breaker(model)
                     break  # try the next candidate model
                 return None
 

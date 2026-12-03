@@ -23,7 +23,7 @@ import pytest  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 from backend import main  # noqa: E402
-from backend.ai import briefing  # noqa: E402
+from backend.ai import briefing, gemini  # noqa: E402
 from backend.services import air_data  # noqa: E402
 
 
@@ -31,6 +31,7 @@ from backend.services import air_data  # noqa: E402
 def _reset_state() -> None:
     air_data.clear_caches()
     briefing.clear_cache()
+    gemini.reset_breakers()
     main.general_limiter.reset()
     main.chat_limiter.reset()
 

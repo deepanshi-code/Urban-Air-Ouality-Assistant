@@ -157,3 +157,41 @@ def test_thinking_disabled_only_for_25_flash() -> None:
     assert flash.thinking_config is not None and flash.thinking_config.thinking_budget == 0
     assert gemini.config_for_model("gemini-flash-latest", base).thinking_config is None
     assert base.thinking_config is None  # original config is not mutated
+
+
+def test_breaker_skips_cooling_models_then_recovers() -> None:
+    gemini.trip_breaker("gemini-flash-latest", now=100.0)
+    assert gemini.available_models("gemini-flash-latest", now=101.0) == ["gemini-2.5-flash"]
+    after = 100.0 + gemini.MODEL_COOLDOWN_SECONDS + 1
+    assert gemini.available_models("gemini-flash-latest", now=after) == ["gemini-flash-latest", "gemini-2.5-flash"]
+
+
+def test_breaker_never_leaves_no_candidates() -> None:
+    for model in gemini.candidate_models("gemini-2.5-flash"):
+        gemini.trip_breaker(model, now=0.0)
+    assert gemini.available_models("gemini-2.5-flash", now=1.0) == gemini.candidate_models("gemini-2.5-flash")
+
+
+async def test_timeout_moves_to_next_model_and_trips_breaker(monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from google.genai import types
+
+    calls: list[str] = []
+
+    class _Models:
+        async def generate_content(self, *, model, contents, config):
+            calls.append(model)
+            if model == "gemini-flash-latest":
+                await asyncio.sleep(5)
+            return SimpleNamespace(text="Seal windows before the peak.")
+
+    client = SimpleNamespace(aio=SimpleNamespace(models=_Models()))
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-flash-latest", genai_timeout_seconds=0.1)
+    cfg = types.GenerateContentConfig()
+    first = await gemini.generate_text(client, [], cfg, settings)
+    assert first is not None and first.model == "gemini-2.5-flash"
+    assert calls == ["gemini-flash-latest", "gemini-2.5-flash"]
+    second = await gemini.generate_text(client, [], cfg, settings)
+    assert second is not None and calls[-1] == "gemini-2.5-flash" and calls.count("gemini-flash-latest") == 1
