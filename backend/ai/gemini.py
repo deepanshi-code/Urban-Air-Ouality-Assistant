@@ -26,7 +26,7 @@ from backend.models import GenAICallStatus
 logger = logging.getLogger("uaqa.genai")
 
 FALLBACK_MODEL = "gemini-flash-latest"
-_FALLBACK_CHAIN = ("gemini-2.5-flash", FALLBACK_MODEL)
+_FALLBACK_CHAIN = (FALLBACK_MODEL, "gemini-flash-lite-latest", "gemini-2.5-flash")
 
 # Categories after which the next model in the chain is tried instead of giving up.
 # Free-tier quotas are counted per model, so a quota error is also worth trying the next model.

@@ -127,9 +127,18 @@ async def test_auth_errors_do_not_retry(delhi, monkeypatch) -> None:
 
 
 def test_candidate_models() -> None:
-    assert gemini.candidate_models("gemini-2.5-flash") == ["gemini-2.5-flash", "gemini-flash-latest"]
-    assert gemini.candidate_models("gemini-flash-latest") == ["gemini-flash-latest", "gemini-2.5-flash"]
-    assert gemini.candidate_models("gemini-3-pro") == ["gemini-3-pro", "gemini-2.5-flash", "gemini-flash-latest"]
+    assert gemini.candidate_models("gemini-2.5-flash") == ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest"]
+    assert gemini.candidate_models("gemini-flash-latest") == [
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-2.5-flash",
+    ]
+    assert gemini.candidate_models("gemini-3-pro") == [
+        "gemini-3-pro",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-2.5-flash",
+    ]
 
 
 def test_api_key_client_uses_v1beta() -> None:

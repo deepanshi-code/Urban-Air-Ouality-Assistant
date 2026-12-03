@@ -165,9 +165,13 @@ def test_thinking_disabled_only_for_25_flash() -> None:
 
 def test_breaker_skips_cooling_models_then_recovers() -> None:
     gemini.trip_breaker("gemini-flash-latest", now=100.0)
-    assert gemini.available_models("gemini-flash-latest", now=101.0) == ["gemini-2.5-flash"]
+    assert gemini.available_models("gemini-flash-latest", now=101.0) == ["gemini-flash-lite-latest", "gemini-2.5-flash"]
     after = 100.0 + gemini.MODEL_COOLDOWN_SECONDS + 1
-    assert gemini.available_models("gemini-flash-latest", now=after) == ["gemini-flash-latest", "gemini-2.5-flash"]
+    assert gemini.available_models("gemini-flash-latest", now=after) == [
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-2.5-flash",
+    ]
 
 
 def test_breaker_never_leaves_no_candidates() -> None:
@@ -195,10 +199,10 @@ async def test_timeout_moves_to_next_model_and_trips_breaker(monkeypatch) -> Non
     settings = Settings(gemini_api_key="k", gemini_model="gemini-flash-latest", genai_timeout_seconds=0.1)
     cfg = types.GenerateContentConfig()
     first = await gemini.generate_text(client, [], cfg, settings)
-    assert first is not None and first.model == "gemini-2.5-flash"
-    assert calls == ["gemini-flash-latest", "gemini-2.5-flash"]
+    assert first is not None and first.model == "gemini-flash-lite-latest"
+    assert calls == ["gemini-flash-latest", "gemini-flash-lite-latest"]
     second = await gemini.generate_text(client, [], cfg, settings)
-    assert second is not None and calls[-1] == "gemini-2.5-flash" and calls.count("gemini-flash-latest") == 1
+    assert second is not None and calls[-1] == "gemini-flash-lite-latest" and calls.count("gemini-flash-latest") == 1
 
 
 def test_rank_discovered_prefers_stable_full_flash_newest_first() -> None:
@@ -328,8 +332,8 @@ async def test_quota_error_moves_to_next_model() -> None:
     client, _ = _discovery_client([], generate)
     settings = Settings(gemini_api_key="k", gemini_model="gemini-flash-latest", genai_timeout_seconds=1)
     result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
-    assert result is not None and result.model == "gemini-2.5-flash"
-    assert gemini.available_models("gemini-flash-latest")[0] == "gemini-2.5-flash"  # breaker tripped
+    assert result is not None and result.model == "gemini-flash-lite-latest"
+    assert gemini.available_models("gemini-flash-latest")[0] == "gemini-flash-lite-latest"  # breaker tripped
 
 
 async def test_discovery_note_reports_outcome_without_details() -> None:
