@@ -315,3 +315,28 @@ def test_unsupported_setting_is_not_mistaken_for_missing_model() -> None:
     assert gemini.classify_error(err) == "invalid_request"
     gone = RuntimeError("404 NOT_FOUND. models/x is not found for API version v1beta, or is not supported for generateContent.")
     assert gemini.classify_error(gone) == "model_not_found"
+
+
+async def test_quota_error_moves_to_next_model() -> None:
+    from google.genai import types
+
+    async def generate(model, config):
+        if model == "gemini-flash-latest":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded for model")
+        return SimpleNamespace(text="Use the clean window.")
+
+    client, _ = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-flash-latest", genai_timeout_seconds=1)
+    result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
+    assert result is not None and result.model == "gemini-2.5-flash"
+    assert gemini.available_models("gemini-flash-latest")[0] == "gemini-2.5-flash"  # breaker tripped
+
+
+async def test_discovery_note_reports_outcome_without_details() -> None:
+    assert gemini.discovery_note() == "not_run"
+    client, _ = _discovery_client([], fail=True)
+    await gemini.discover_models(client, now=0.0)
+    assert gemini.discovery_note() == "failed: RuntimeError"
+    ok_client, _ = _discovery_client([_ListedModel("models/gemini-3-flash", ["generateContent"])])
+    await gemini.discover_models(ok_client, now=gemini.DISCOVERY_RETRY_SECONDS + 1)
+    assert gemini.discovery_note() == "ok (1 listed)"

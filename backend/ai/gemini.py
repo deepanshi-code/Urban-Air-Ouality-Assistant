@@ -29,7 +29,8 @@ FALLBACK_MODEL = "gemini-flash-latest"
 _FALLBACK_CHAIN = ("gemini-2.5-flash", FALLBACK_MODEL)
 
 # Categories after which the next model in the chain is tried instead of giving up.
-NEXT_MODEL_REASONS = frozenset({"model_not_found", "unavailable"})
+# Free-tier quotas are counted per model, so a quota error is also worth trying the next model.
+NEXT_MODEL_REASONS = frozenset({"model_not_found", "unavailable", "quota"})
 # Pause before the single same-model retry on a transient "unavailable" error.
 UNAVAILABLE_RETRY_DELAY_SECONDS = 1.0
 # Circuit breaker: a model that times out, is overloaded or is missing is skipped for this long,
@@ -44,6 +45,8 @@ DISCOVERY_RETRY_SECONDS = 300.0
 MAX_DISCOVERED_MODELS = 4
 _NON_TEXT_MODEL_MARKERS = ("image", "tts", "audio", "live", "embedding", "robotics", "computer-use", "exp")
 _discovered: tuple[float, tuple[str, ...]] | None = None
+# Outcome of the last discovery: "ok (<n> listed)" or "failed: <ExceptionClass>" (never a raw message).
+_discovery_note: str = "not_run"
 
 SAFETY_SETTINGS = [
     types.SafetySetting(category=category, threshold=types.HarmBlockThreshold.BLOCK_MEDIUM_AND_ABOVE)
@@ -194,6 +197,7 @@ async def discover_models(client: genai.Client, now: float | None = None) -> lis
     now = time.monotonic() if now is None else now
     if _discovered is not None and now < _discovered[0]:
         return list(_discovered[1])
+    global _discovery_note
     names: list[str] = []
     expires = now + DISCOVERY_TTL_SECONDS
     try:
@@ -202,8 +206,13 @@ async def discover_models(client: genai.Client, now: float | None = None) -> lis
             if "generateContent" in (model.supported_actions or []):
                 names.append((model.name or "").removeprefix("models/"))
     except Exception as exc:  # discovery is best-effort; the static fallback chain still applies
-        logger.warning("Gemini model discovery failed (%s); using the static fallback chain.", type(exc).__name__)
+        logger.warning(
+            "Gemini model discovery failed (%s: %s); using the static fallback chain.", type(exc).__name__, str(exc)[:200]
+        )
         expires = now + DISCOVERY_RETRY_SECONDS
+        _discovery_note = f"failed: {type(exc).__name__}"
+    else:
+        _discovery_note = f"ok ({len(names)} listed)"
     ranked = rank_discovered(names)
     _discovered = (expires, tuple(ranked))
     return ranked
@@ -214,10 +223,17 @@ def discovered_models() -> list[str]:
     return list(_discovered[1]) if _discovered else []
 
 
+def discovery_note() -> str:
+    """Outcome of the most recent model discovery, safe to expose publicly."""
+    return _discovery_note
+
+
 def reset_discovery() -> None:
     """Forget discovered models (used by tests)."""
     global _discovered
+    global _discovery_note
     _discovered = None
+    _discovery_note = "not_run"
 
 
 def candidate_models(configured: str, discovered: list[str] | tuple[str, ...] = ()) -> list[str]:
