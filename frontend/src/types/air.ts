@@ -219,18 +219,53 @@ export interface CommunityReport {
   created_at: string;
 }
 
+/** Hold-out error metrics (µg/m³ for MAE/RMSE). */
+export interface ErrorMetrics {
+  mae_ugm3: number;
+  rmse_ugm3: number;
+  r2_score: number;
+}
+
+/** Model vs persistence-baseline MAE at one forecast lead time. */
+export interface HorizonError {
+  horizon_h: number;
+  model_mae_ugm3: number;
+  persistence_mae_ugm3: number;
+}
+
+/** Where the forecaster's training data came from. */
+export interface TrainingDataInfo {
+  cities: string[];
+  date_range: { start: string; end: string } | null;
+  hours: number;
+  rows: number;
+}
+
+/** 'open-meteo-historical' when trained on real data; 'synthetic' in fallback mode. */
+export type ModelDataSource = 'open-meteo-historical' | 'synthetic';
+
 export interface MLExplainability {
   model_name: string;
   algorithm: string;
+  data_source: ModelDataSource;
   r2_score: number;
   mae_ugm3: number;
   rmse_ugm3: number;
   training_samples: number;
+  test_samples: number;
   feature_importances: Array<{ feature: string; importance_pct: number }>;
   equations: {
     dispersion: string;
     indoor_ode: string;
   };
+  training_data: TrainingDataInfo;
+  /** Short description of the evaluation method and its caveats. */
+  evaluation: string;
+  /** Persistence baseline (forecast = current reading) on the same test samples. */
+  baseline: ErrorMetrics;
+  /** 1 − MAE_model / MAE_persistence. */
+  skill_vs_persistence: number;
+  mae_by_horizon: HorizonError[];
 }
 
 export interface CitySearchResult {

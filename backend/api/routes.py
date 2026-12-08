@@ -29,8 +29,8 @@ from backend.validation import (
     clean_text,
     parse_city_list,
     parse_client_id,
-    parse_float,
     parse_location,
+    parse_report_id,
     read_json,
     validate_chat,
     validate_choices,
@@ -181,11 +181,9 @@ async def community_endpoint(request: Request) -> JSONResponse:
     body = await read_json(request, settings.max_body_bytes)
     if body.get("action") == "upvote":
         client_id = parse_client_id(request.headers.get("x-client-id"))
-        report_id = parse_float(body.get("report_id"), "report_id", 1, 2**31 - 1)
-        if report_id is None:
-            raise ApiError(422, "missing_field", "'report_id' is required.")
+        report_id = parse_report_id(body.get("report_id"))
         city = clean_text(body.get("city"), "city", 100) or None
-        reports = await run_in_threadpool(storage.upvote_community_report, client_id, int(report_id), city)
+        reports = await run_in_threadpool(storage.upvote_community_report, client_id, report_id, city)
         return JSONResponse({"reports": reports})
 
     report = validate_report(body)

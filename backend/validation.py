@@ -42,6 +42,8 @@ MAX_HISTORY_TURNS = 8
 MAX_HISTORY_CHARS = 2000
 MAX_COMPARE_CITIES = 8
 MAX_CITY_CHARS = 100
+MAX_REPORT_ID = 2**53 - 1
+"""Largest safe JavaScript integer: Firestore report ids are microsecond timestamps (~1.7e15)."""
 
 
 def clean_text(value: Any, field: str, max_len: int, *, required: bool = False, default: str = "") -> str:
@@ -220,6 +222,14 @@ def validate_report(body: Mapping[str, Any]) -> ReportInput:
         "description": clean_text(body.get("description"), "description", 400, required=True),
         "author": clean_text(body.get("author"), "author", 40, default="Community Member"),
     }
+
+
+def parse_report_id(value: Any) -> int:
+    """Required community report id: an integer in [1, MAX_REPORT_ID]."""
+    report_id = parse_float(value, "report_id", 1, MAX_REPORT_ID)
+    if report_id is None:
+        raise ApiError(422, "missing_field", "'report_id' is required.")
+    return int(report_id)
 
 
 def validate_tracker_action(body: Mapping[str, Any]) -> TrackerAction:

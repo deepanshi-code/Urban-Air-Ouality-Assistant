@@ -1,0 +1,120 @@
+{
+  "fingerprint": {
+    "rows": 17280,
+    "first_hour": 496752,
+    "last_hour": 498911,
+    "cities": [
+      "New Delhi",
+      "Lahore",
+      "Beijing",
+      "London",
+      "Los Angeles",
+      "Krakow",
+      "Mexico City",
+      "Seoul"
+    ],
+    "algorithm": "HistGradientBoostingRegressor (150 iterations, 31 leaves) on log(PM2.5[t+k] / PM2.5[t])",
+    "seed": 42
+  },
+  "metrics": {
+    "algorithm": "HistGradientBoostingRegressor (150 iterations, 31 leaves) on log(PM2.5[t+k] / PM2.5[t])",
+    "data_source": "open-meteo-historical",
+    "r2_score": 0.6609,
+    "mae_ugm3": 21.84,
+    "rmse_ugm3": 40.78,
+    "training_samples": 87024,
+    "test_samples": 62112,
+    "feature_importances": [
+      {
+        "feature": "Current PM2.5 (µg/m³)",
+        "importance_pct": 65.1
+      },
+      {
+        "feature": "Wind speed at target hour (km/h)",
+        "importance_pct": 15.1
+      },
+      {
+        "feature": "Hour cos component",
+        "importance_pct": 6.7
+      },
+      {
+        "feature": "Diurnal traffic & heating factor",
+        "importance_pct": 4.6
+      },
+      {
+        "feature": "Forecast horizon (h)",
+        "importance_pct": 3.3
+      },
+      {
+        "feature": "PM2.5 change over previous 3 h",
+        "importance_pct": 2.7
+      },
+      {
+        "feature": "Relative humidity at target hour (%)",
+        "importance_pct": 1.2
+      },
+      {
+        "feature": "Thermal inversion index",
+        "importance_pct": 0.7
+      },
+      {
+        "feature": "Hour sin component",
+        "importance_pct": 0.7
+      },
+      {
+        "feature": "Temperature at target hour (°C)",
+        "importance_pct": 0.0
+      }
+    ],
+    "baseline": {
+      "mae_ugm3": 29.35,
+      "rmse_ugm3": 53.38,
+      "r2_score": 0.419
+    },
+    "skill_vs_persistence": 0.2559,
+    "mae_by_horizon": [
+      {
+        "horizon_h": 1,
+        "model_mae_ugm3": 12.7,
+        "persistence_mae_ugm3": 7.05
+      },
+      {
+        "horizon_h": 6,
+        "model_mae_ugm3": 19.29,
+        "persistence_mae_ugm3": 28.48
+      },
+      {
+        "horizon_h": 12,
+        "model_mae_ugm3": 23.6,
+        "persistence_mae_ugm3": 34.18
+      },
+      {
+        "horizon_h": 24,
+        "model_mae_ugm3": 24.79,
+        "persistence_mae_ugm3": 26.28
+      }
+    ],
+    "evaluation": "Time-based hold-out: trained on origins with targets before 2026-11-17, tested on every origin from 2026-11-17 to 2026-11-30 (last 14 days, all cities, horizons 1-24 h). No test-period value is used in training. Weather at the target hour is the observed reanalysis value (a stand-in for a perfect weather forecast), so scores are optimistic about weather; PM2.5 is CAMS model data, not ground monitors. Without the 3-h PM2.5 trend (as at inference) test MAE is 22.17 µg/m³. The served model is refit on the full period.",
+    "training_data": {
+      "cities": [
+        "New Delhi",
+        "Lahore",
+        "Beijing",
+        "London",
+        "Los Angeles",
+        "Krakow",
+        "Mexico City",
+        "Seoul"
+      ],
+      "date_range": {
+        "start": "2026-09-02",
+        "end": "2026-11-30"
+      },
+      "hours": 2160,
+      "rows": 17280
+    },
+    "extras": {
+      "mae_without_trend_ugm3": 22.17
+    }
+  }
+}

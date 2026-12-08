@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 
 from starlette.testclient import TestClient
@@ -94,8 +95,13 @@ def test_chat_ignores_client_supplied_api_key(client: TestClient, headers: dict[
 
 def test_ml_explain(client: TestClient) -> None:
     body = client.get("/api/ml/explain").json()
-    assert body["r2_score"] > 0.85
+    assert body["data_source"] == "open-meteo-historical"
+    assert 0.0 < body["r2_score"] <= 1.0  # real held-out data; the old > 0.85 bar measured fit to a synthetic formula
     assert "indoor_ode" in body["equations"]
+    for value in (body["mae_ugm3"], body["rmse_ugm3"], body["baseline"]["mae_ugm3"], body["skill_vs_persistence"]):
+        assert math.isfinite(value)
+    # evaluated against persistence on the same held-out samples; the model genuinely beats it overall (skill ~0.26)
+    assert body["mae_ugm3"] < body["baseline"]["mae_ugm3"]
 
 
 def test_profile_round_trip_per_client(client: TestClient, headers: dict[str, str]) -> None:

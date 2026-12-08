@@ -122,7 +122,7 @@ def purifier_recommendation(ctx: RecommendationContext) -> Recommendation:
         "monthly_savings_usd": 0 if ctx.has_purifier else 14,
         "why_it_works": (
             f"In {ctx.city}, outdoor PM2.5 ({ctx.pm25} µg/m³) seeps indoors through window gaps. "
-            f"A true HEPA or 4-filter MERV-13 box fan delivers ~220–360 m³/h CADR, cutting indoor fine particles by ~50% within 45 minutes."
+            f"A HEPA purifier or a DIY MERV-13 box-fan filter delivers roughly 200–350 m³/h of clean air (DIY results vary with the fan and filters); our indoor mass-balance model estimates this can roughly halve indoor fine particles."
         ),
         "direct_impact_summary": (
             f"Cuts indoor PM2.5 by ~{drop} µg/m³ — shielding "
@@ -221,7 +221,7 @@ def commute_recommendation(ctx: RecommendationContext) -> Recommendation:
             "Replacing 3 solo car trips/week with metro or a 3-family school carpool directly removes neighborhood tailpipe plumes."
         ),
         "direct_impact_summary": (
-            "Avoids ~24.5 kg CO₂e/week (equivalent to planting 1.1 trees weekly) and trims street-level NO₂ along school zones."
+            "Avoids an estimated ~24.5 kg CO₂e/week (assumes about 120 km of petrol-car driving replaced) — roughly what one mature tree absorbs in a whole year — and trims street-level NO₂ along school zones."
         ),
         "steps": [
             "Combine grocery, pharmacy, and school pickups into one warm-engine loop.",
@@ -278,9 +278,9 @@ def mask_recommendation(ctx: RecommendationContext) -> Recommendation:
         "monthly_savings_usd": 0,
         "why_it_works": (
             "Brisk walking or jogging increases minute ventilation 4–8×, pulling fine particulates deep into lower airways. "
-            "A properly sealed N95/FFP2 respirator captures ≥92% of PM2.5 particles (compared to ~38% for loose surgical/cloth masks)."
+            "A NIOSH-certified N95 (or FFP2) filters at least 95% of airborne particles when it seals well to the face; loose surgical or cloth masks leak far more around the edges."
         ),
-        "direct_impact_summary": f"Blocks >90% of outdoor PM2.5 during commutes—cutting daily respiratory load by ~{drop} µg/m³.",
+        "direct_impact_summary": f"A well-fitted N95 blocks most outdoor PM2.5 during commutes—cutting daily respiratory load by an estimated ~{drop} µg/m³.",
         "steps": [
             "Pinch the nose bridge firmly so exhaled air does not fog glasses.",
             f"Avoid outdoor cardio before 10:00 AM or after 18:00 PM when inversion peaks at {ctx.peak['aqi']} AQI.",
@@ -406,7 +406,7 @@ def run_what_if_simulation(air_data: AirQualityData, selected: WhatIfChoices) ->
         explanations.append(
             {
                 "choice": "HEPA 13 Purifier" if purifier_mode == "hepa_13" else "DIY MERV-13 Box Filter",
-                "impact": f"Removes 220–360 m³/h of fine PM2.5 continuously inside your {home_type}.",
+                "impact": f"Continuously filters fine PM2.5 inside your {home_type} (roughly 200–350 m³/h of clean air).",
             }
         )
     if window_habit == "smart_window":
@@ -432,14 +432,15 @@ def run_what_if_simulation(air_data: AirQualityData, selected: WhatIfChoices) ->
         explanations.append(
             {
                 "choice": "N95 Respirator Outdoors" if mask_type == "n95" else "Surgical Mask Outdoors",
-                "impact": "Filters 92% of inhaled outdoor PM2.5 (N95) vs 38% (surgical) during errands.",
+                "impact": "A well-fitted N95 is certified to filter ≥95% of particles; surgical masks leak around the edges (the simulator assumes ~92% vs ~38% real-world protection).",
             }
         )
 
     return {
         **iaq_sim,
         "weekly_co2_saved_kg": round(co2_saved, 1),
-        "annual_trees_equivalent": round((co2_saved * 52) / 21.0, 1),
+        # A mature tree absorbs ~22 kg CO2/year (European Commission estimate); see docs/ASSUMPTIONS.md.
+        "annual_trees_equivalent": round((co2_saved * 52) / 22.0, 1),
         "estimated_monthly_savings_usd": round(monthly_savings, 0),
         "choice_explanations": explanations,
     }

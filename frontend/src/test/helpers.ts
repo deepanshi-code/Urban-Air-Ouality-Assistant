@@ -171,6 +171,21 @@ export const mlFixture: MLExplainability = {
     { feature: 'Humidity', importance_pct: 20 },
   ],
   equations: { dispersion: 'C = Q / (u * H)', indoor_ode: 'dC/dt = ...' },
+  data_source: 'open-meteo-historical',
+  test_samples: 6000,
+  training_data: {
+    cities: ['New Delhi', 'London'],
+    date_range: { start: '2026-09-02', end: '2026-11-30' },
+    hours: 2160,
+    rows: 4320,
+  },
+  evaluation: 'Time-based hold-out on the last 14 days.',
+  baseline: { mae_ugm3: 11.0, rmse_ugm3: 15.0, r2_score: 0.42 },
+  skill_vs_persistence: 0.2545,
+  mae_by_horizon: [
+    { horizon_h: 1, model_mae_ugm3: 5.1, persistence_mae_ugm3: 3.2 },
+    { horizon_h: 24, model_mae_ugm3: 9.4, persistence_mae_ugm3: 12.6 },
+  ],
 };
 
 export const healthFixture: HealthStatus = {

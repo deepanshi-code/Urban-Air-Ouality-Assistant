@@ -43,7 +43,7 @@ def _sensitive_reply(air_data: AirQualityData, p: HouseholdProfile) -> tuple[str
         f"**1. School & Outdoor Timing:** Keep morning drops brisk—avoid lingering at idling school gates. "
         f"Schedule any outdoor play strictly around **{win['start_label']}–{win['end_label']}** when our ML model predicts "
         f"the inversion lifts (AQI dips to ~{win['avg_aqi']}).\n"
-        f"**2. Protective Gear & Transit:** Use a snug child-sized **KN95/KF94** outdoors (cuts inhaled fine soot by **~92%**) "
+        f"**2. Protective Gear & Transit:** Use a snug child-sized **KN95/KF94** outdoors (N95-class masks are certified to filter **≥95%** of particles when well fitted) "
         f"and switch car AC to **Recirculate** so cabin PM2.5 drops by ~60%.\n"
         f"**3. Bedroom Clean Zone Tonight:** Peak smog hits around **{peak['time_label']} (AQI {peak['aqi']})**. "
         f"Seal bedroom windows by 17:30 and run {'your HEPA purifier on Medium-High' if p['has_purifier'] else 'a DIY MERV-13 box fan filter'} "
@@ -51,7 +51,7 @@ def _sensitive_reply(air_data: AirQualityData, p: HouseholdProfile) -> tuple[str
     )
     cards: list[ImpactCard] = [
         {"label": "Lung Dose Saved", "value": f"-{round(cur['pm25'] * 0.52, 1)} µg/m³ indoors"},
-        {"label": "Mask Protection", "value": "92% PM2.5 blocked (N95/KF94)"},
+        {"label": "Mask Protection", "value": "≥95% filtration (fitted N95)"},
         {"label": "Safe Window", "value": f"{win['start_label']} – {win['end_label']}"},
     ]
     return headline, reply, cards
@@ -69,7 +69,7 @@ def _indoor_reply(air_data: AirQualityData, p: HouseholdProfile) -> tuple[str, s
     reply = (
         f"When {loc['name']} hits **PM2.5 {cur['pm25']} µg/m³**, indoor air typically reaches 60–80% of outdoor smog unless actively managed.\n\n"
         f"**1. DIY Corsi-Rosenthal Filter (~$45):** Tape four 20×20 MERV-13 furnace filters into a cube with a 20-inch box fan on top. "
-        f"It achieves ~220 m³/h CADR—matching commercial purifiers at 1/5th the price and cutting indoor PM2.5 by **~48%**.\n"
+        f"It typically delivers 200+ m³/h of clean air (published DIY tests vary widely) at a fraction of a commercial purifier's price, and our indoor model estimates it can cut indoor PM2.5 by **~48%**.\n"
         f"**2. Smart Window Rule:** Keep windows sealed during peak inversion ({peak['time_label']}), and cross-ventilate for just 20 minutes during **{win['start_label']}–{win['end_label']}**.\n"
         f"**3. Kitchen & Dust Control:** {cook_note} Also damp-mop floors instead of dry sweeping, and skip candles/incense."
     )

@@ -1,0 +1,42 @@
+[
+  {
+    "city": "New Delhi",
+    "neighborhood": "Lodhi Gardens Perimeter",
+    "report_type": "Clean-Air Pocket",
+    "severity": "Low",
+    "description": "Dense tree canopy keeping afternoon PM2.5 noticeably fresher for elderly walkers between 13:30 and 16:00.",
+    "author": "Meera K.",
+    "upvotes": 14,
+    "hours_ago": 2
+  },
+  {
+    "city": "New Delhi",
+    "neighborhood": "Ring Road / Ashram Junction",
+    "report_type": "Traffic Bottleneck",
+    "severity": "High",
+    "description": "Heavy evening diesel idling; keep car vents on Recirculate and use N95 near bus stops.",
+    "author": "Arjun S.",
+    "upvotes": 19,
+    "hours_ago": 4
+  },
+  {
+    "city": "New Delhi",
+    "neighborhood": "Sector 14 Park Boundary",
+    "report_type": "Leaf / Waste Burning",
+    "severity": "High",
+    "description": "Dry garden leaf pile smoldering near boundary wall — municipal composting team notified.",
+    "author": "Resident RWA",
+    "upvotes": 11,
+    "hours_ago": 6
+  },
+  {
+    "city": "London",
+    "neighborhood": "Hackney Wick Canal Path",
+    "report_type": "Clean-Air Pocket",
+    "severity": "Low",
+    "description": "Car-free towpath route lowers NO2 exposure dramatically compared to main road commute.",
+    "author": "Liam T.",
+    "upvotes": 9,
+    "hours_ago": 3
+  }
+]

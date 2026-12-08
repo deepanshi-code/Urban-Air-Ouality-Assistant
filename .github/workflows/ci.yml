@@ -18,8 +18,8 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements-dev.txt
-      - run: ruff check backend tests
-      - run: ruff format --check backend tests
+      - run: ruff check backend tests scripts
+      - run: ruff format --check backend tests scripts
       - run: mypy backend
       - run: pytest --cov --cov-fail-under=90
 

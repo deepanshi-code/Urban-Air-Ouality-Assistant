@@ -285,6 +285,65 @@ class FeatureImportance(TypedDict):
     importance_pct: float
 
 
+class ErrorMetrics(TypedDict):
+    """Point-forecast error metrics on the held-out test set."""
+
+    mae_ugm3: float
+    rmse_ugm3: float
+    r2_score: float
+
+
+class HorizonError(TypedDict):
+    """Mean absolute error of the model and the persistence baseline at one lead time."""
+
+    horizon_h: int
+    model_mae_ugm3: float
+    persistence_mae_ugm3: float
+
+
+class DateRange(TypedDict):
+    """Inclusive UTC date range (ISO dates)."""
+
+    start: str
+    end: str
+
+
+class TrainingDataInfo(TypedDict):
+    """Provenance of the data the forecaster was trained and evaluated on."""
+
+    cities: list[str]
+    date_range: DateRange | None
+    hours: int
+    rows: int
+
+
+class Equations(TypedDict):
+    """Human-readable governing equations shown in the Model Lab."""
+
+    dispersion: str
+    indoor_ode: str
+
+
+class ModelExplainability(TypedDict):
+    """Model card served by ``/api/ml/explain``."""
+
+    model_name: str
+    algorithm: str
+    data_source: str
+    r2_score: float
+    mae_ugm3: float
+    rmse_ugm3: float
+    training_samples: int
+    test_samples: int
+    feature_importances: list[FeatureImportance]
+    equations: Equations
+    training_data: TrainingDataInfo
+    evaluation: str
+    baseline: ErrorMetrics
+    skill_vs_persistence: float
+    mae_by_horizon: list[HorizonError]
+
+
 # --------------------------------------------------------------------------- assistant
 
 

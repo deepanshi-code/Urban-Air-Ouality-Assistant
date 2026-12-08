@@ -64,4 +64,51 @@ describe('ModelLab', () => {
     const { container } = render(<ModelLab explain={mlFixture} />);
     await expectNoA11yViolations(container);
   });
+
+  it('states the real-data provenance', () => {
+    render(<ModelLab explain={mlFixture} />);
+    expect(
+      screen.getByText('Trained on 4,320 hourly observations from Open-Meteo for 2 cities, 2026-09-02 to 2026-11-30.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('compares the model with persistence and reports skill', () => {
+    render(<ModelLab explain={mlFixture} />);
+    const section = screen.getByRole('region', { name: /model vs persistence baseline/i });
+    expect(within(section).getByText('Persistence MAE')).toBeInTheDocument();
+    expect(within(section).getByText('11')).toBeInTheDocument();
+    expect(within(section).getByText('25.5%')).toBeInTheDocument();
+    expect(within(section).getByText('Lower error than persistence')).toBeInTheDocument();
+    expect(
+      within(section).getByRole('img', {
+        name: /1 h ahead, model 5.1 versus persistence 3.2 µg\/m³; 24 h ahead, model 9.4 versus persistence 12.6/i,
+      }),
+    ).toBeInTheDocument();
+    const table = within(section).getByRole('table', { name: /mean absolute error by forecast horizon/i });
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+  });
+
+  it('flags synthetic fallback data honestly', async () => {
+    const synthetic = {
+      ...mlFixture,
+      data_source: 'synthetic' as const,
+      training_data: { cities: [], date_range: null, hours: 0, rows: 0 },
+      skill_vs_persistence: -0.123,
+      mae_by_horizon: [],
+    };
+    const { container } = render(<ModelLab explain={synthetic} />);
+    expect(screen.getByRole('note')).toHaveTextContent(/only measure how well the model fits its own formula/i);
+    expect(screen.getByText(/12,000 synthetic samples/)).toBeInTheDocument();
+    expect(screen.getByText('−12.3%')).toBeInTheDocument();
+    expect(screen.getByText('No better than persistence')).toBeInTheDocument();
+    expect(screen.queryByText('Error by forecast horizon')).not.toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('uses the singular for one city', () => {
+    const oneCity = { ...mlFixture, training_data: { ...mlFixture.training_data, cities: ['London'] } };
+    render(<ModelLab explain={oneCity} />);
+    expect(screen.getByText(/from Open-Meteo for 1 city,/)).toBeInTheDocument();
+  });
 });
