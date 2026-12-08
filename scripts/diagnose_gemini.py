@@ -111,8 +111,8 @@ async def _try_model(settings: Settings, model: str) -> bool:
         except Exception as exc:
             print(f"   FAIL  {label:44s} {_describe_error(exc)}")
             if gemini.classify_error(exc) == "auth":
-                print("
->> Google rejects the API key itself (invalid, restricted or for the wrong API).")
+                print()
+                print(">> Google rejects the API key itself (invalid, restricted or for the wrong API).")
                 print(">> Create a new key at https://aistudio.google.com/apikey and set it again.")
                 return False
     return True
