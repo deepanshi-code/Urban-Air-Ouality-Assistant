@@ -445,3 +445,22 @@ async def test_low_thinking_is_preferred_when_minimal_would_be_rejected() -> Non
     settings = Settings(gemini_api_key="k", gemini_model="gemini-3.8-flash", genai_timeout_seconds=1)
     result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
     assert result is not None and calls.count("gemini-3.8-flash") == 1
+
+
+async def test_last_working_model_is_tried_first() -> None:
+    """Mirrors the live trail: big models overloaded, Lite answers; the next request goes straight to Lite."""
+    from google.genai import types
+
+    async def generate(model, config):
+        if model != "gemini-flash-lite-latest":
+            raise RuntimeError("503 UNAVAILABLE: model overloaded")
+        return SimpleNamespace(text="Ventilate 13:00-16:00.")
+
+    client, calls = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-flash-latest", genai_timeout_seconds=1)
+    first = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
+    assert first is not None and first.model == "gemini-flash-lite-latest"
+    before = len(calls)
+    second = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
+    assert second is not None and calls[before:] == ["gemini-flash-lite-latest"]
+    assert gemini.available_models("gemini-flash-latest")[0] == "gemini-flash-lite-latest"

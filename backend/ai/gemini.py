@@ -39,6 +39,9 @@ UNAVAILABLE_RETRY_DELAY_SECONDS = 1.0
 # healthy model in the chain.
 MODEL_COOLDOWN_SECONDS = 600.0
 _cooldown_until: dict[str, float] = {}
+# The model that answered most recently is tried first next time ("sticky winner"): free-tier
+# capacity differs a lot between models, and this keeps steady-state replies on the one that works.
+_last_good_model: str | None = None
 
 # Model discovery: ask the API which Flash models this key can use, so retired names never strand us.
 DISCOVERY_TTL_SECONDS = 6 * 3600.0
@@ -254,8 +257,10 @@ def trip_breaker(model: str, now: float | None = None) -> None:
 
 
 def reset_breakers() -> None:
-    """Forget all cooling-down models (used by tests and on configuration changes)."""
+    """Forget all cooling-down models and the last working model (used by tests and on configuration changes)."""
+    global _last_good_model
     _cooldown_until.clear()
+    _last_good_model = None
 
 
 def available_models(configured: str, now: float | None = None, discovered: list[str] | tuple[str, ...] = ()) -> list[str]:
@@ -265,6 +270,8 @@ def available_models(configured: str, now: float | None = None, discovered: list
     """
     now = time.monotonic() if now is None else now
     models = candidate_models(configured, discovered)
+    if _last_good_model in models:
+        models = [_last_good_model, *(m for m in models if m != _last_good_model)]
     ready = [m for m in models if _cooldown_until.get(m, 0.0) <= now]
     return ready or models
 
@@ -395,7 +402,9 @@ async def generate_text(
                 logger.info("Gemini (%s) returned no text (possibly safety-blocked); using local engine.", model)
                 record_status("degraded", "empty_response", model)
                 return None
+            global _last_good_model
             _preferred_variant[model] = variant
+            _last_good_model = model
             record_status("ok", None, model)
             return GeminiText(model=model, text=text)
 
