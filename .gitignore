@@ -23,3 +23,7 @@ backend/data/*.db
 # Local media (demo recordings)
 *.mp4
 *.mov
+
+# Playwright output
+frontend/playwright-report/
+frontend/test-results/

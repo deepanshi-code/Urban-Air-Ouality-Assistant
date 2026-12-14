@@ -60,7 +60,9 @@ class Settings:
     rate_limit_per_minute: int = 90
     chat_rate_limit_per_minute: int = 15
     max_body_bytes: int = 32_768
-    genai_timeout_seconds: float = 25.0
+    genai_timeout_seconds: float = 15.0
+    # Upper bound for one whole Gemini attempt (all models and retries) before the local engine answers.
+    genai_budget_seconds: float = 20.0
 
     @property
     def genai_enabled(self) -> bool:
@@ -87,5 +89,6 @@ def get_settings() -> Settings:
         rate_limit_per_minute=_env_int("RATE_LIMIT_PER_MINUTE", 90),
         chat_rate_limit_per_minute=_env_int("CHAT_RATE_LIMIT_PER_MINUTE", 15),
         max_body_bytes=_env_int("MAX_BODY_BYTES", 32_768),
-        genai_timeout_seconds=float(_env_int("GEMINI_TIMEOUT_SECONDS", 25)),
+        genai_timeout_seconds=float(_env_int("GEMINI_TIMEOUT_SECONDS", 15)),
+        genai_budget_seconds=float(_env_int("GEMINI_BUDGET_SECONDS", 20)),
     )

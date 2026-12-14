@@ -1,3 +1,4 @@
+import { HindiFallbackNotice } from '../HindiFallbackNotice';
 import React from 'react';
 import { Bot } from 'lucide-react';
 import type { ChatMessage as ChatMessageData } from '../../types/air';
@@ -55,6 +56,8 @@ export function ChatMessage({ message, busy, onFollowUp }: ChatMessageProps) {
             )}
           </div>
         )}
+
+        {message.notice === 'hindi-unavailable' && <HindiFallbackNotice className="bg-surface" />}
 
         <div className="space-y-1.5">
           {renderFormattedText(message.content, isUser ? 'font-semibold' : 'font-semibold text-ink')}

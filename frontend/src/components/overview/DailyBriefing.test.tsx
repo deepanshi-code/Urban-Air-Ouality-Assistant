@@ -82,6 +82,20 @@ describe('DailyBriefing', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(4);
   });
 
+  it('says honestly when a Hindi request was answered in English', async () => {
+    mockFetch({ 'POST /api/briefing': briefingFixture }); // server answers in English (local engine)
+    render(<Harness initialLanguage="hi" />);
+    await screen.findByText(briefingFixture.headline);
+    expect(screen.getByRole('note')).toHaveTextContent('Hindi answers need Gemini');
+  });
+
+  it('shows no language notice when the briefing comes back in Hindi', async () => {
+    mockFetch({ 'POST /api/briefing': echoLanguage });
+    render(<Harness initialLanguage="hi" />);
+    await screen.findByText('आज खिड़कियाँ बंद रखें');
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
   it('refetches in Hindi when the language changes', async () => {
     const fetchMock = mockFetch({ 'POST /api/briefing': echoLanguage });
     const user = userEvent.setup();

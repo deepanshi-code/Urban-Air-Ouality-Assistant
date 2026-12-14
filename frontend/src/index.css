@@ -19,12 +19,12 @@
     --ink: 16 22 34;
     --ink-2: 52 61 76;
     --muted: 88 98 114;
-    --accent: 37 99 235;
+    --accent: 29 78 216;
     --accent-ink: 255 255 255;
 
-    --aqi-good: 21 128 61;
-    --aqi-moderate: 161 98 7;
-    --aqi-usg: 194 65 12;
+    --aqi-good: 22 101 52;
+    --aqi-moderate: 133 77 14;
+    --aqi-usg: 154 52 18;
     --aqi-unhealthy: 185 28 28;
     --aqi-very: 126 34 206;
     --aqi-hazard: 136 19 55;

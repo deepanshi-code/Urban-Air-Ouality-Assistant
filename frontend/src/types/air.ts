@@ -184,6 +184,8 @@ export interface ChatResponse {
 export interface ChatMessage extends ChatTurn {
   headline?: string;
   engine?: string;
+  /** Set when the answer could not honour the request, e.g. Hindi asked but the local engine answered. */
+  notice?: 'hindi-unavailable';
   impact_cards?: Array<{ label: string; value: string }>;
   suggested_followups?: string[];
 }

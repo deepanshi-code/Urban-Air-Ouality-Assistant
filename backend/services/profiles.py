@@ -7,12 +7,14 @@ import json
 
 from backend.models import HouseholdProfile
 
+# Neutral starting point for a new visitor: no health conditions are assumed until the household
+# is set up (the UI prompts for it on first visit).
 DEFAULT_PROFILE: HouseholdProfile = {
-    "household_name": "Sharma Family",
-    "household_size": 4,
-    "has_children": True,
+    "household_name": "Your household",
+    "household_size": 3,
+    "has_children": False,
     "has_elderly": False,
-    "has_asthma": True,
+    "has_asthma": False,
     "commute_mode": "car",  # car | metro | bike_walk | wfh
     "cooking_fuel": "gas",  # gas | induction | electric_hood | biomass
     "has_purifier": False,

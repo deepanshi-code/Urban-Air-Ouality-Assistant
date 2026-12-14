@@ -43,6 +43,7 @@ _cooldown_until: dict[str, float] = {}
 DISCOVERY_TTL_SECONDS = 6 * 3600.0
 DISCOVERY_RETRY_SECONDS = 300.0
 MAX_DISCOVERED_MODELS = 4
+DISCOVERY_TIMEOUT_SECONDS = 5.0
 _NON_TEXT_MODEL_MARKERS = ("image", "tts", "audio", "live", "embedding", "robotics", "computer-use", "exp")
 _discovered: tuple[float, tuple[str, ...]] | None = None
 # Outcome of the last discovery: "ok (<n> listed)" or "failed: <ExceptionClass>" (never a raw message).
@@ -201,7 +202,7 @@ async def discover_models(client: genai.Client, now: float | None = None) -> lis
     names: list[str] = []
     expires = now + DISCOVERY_TTL_SECONDS
     try:
-        pager = await asyncio.wait_for(client.aio.models.list(), timeout=10)
+        pager = await asyncio.wait_for(client.aio.models.list(), timeout=DISCOVERY_TIMEOUT_SECONDS)
         async for model in pager:
             if "generateContent" in (model.supported_actions or []):
                 names.append((model.name or "").removeprefix("models/"))
@@ -270,6 +271,38 @@ class GeminiText:
     text: str
 
 
+# Which request variant (0 = as tuned, 1 = without thinking, 2 = minimal) last worked per model,
+# so later requests skip variants the model is known to reject.
+_preferred_variant: dict[str, int] = {}
+
+
+def request_variants(model: str, config: types.GenerateContentConfig) -> list[types.GenerateContentConfig]:
+    """
+    Progressively simpler versions of a request, tried in order when a model answers 400.
+
+    0. as tuned for the model (thinking setting applied);
+    1. the caller's config without a thinking setting;
+    2. minimal: only the grounding instruction, token cap and output format (no sampling or safety
+       overrides), for models that reject newer or optional fields.
+    """
+    minimal = types.GenerateContentConfig(
+        system_instruction=config.system_instruction,
+        max_output_tokens=config.max_output_tokens,
+        response_mime_type=config.response_mime_type,
+        response_json_schema=config.response_json_schema,
+    )
+    variants: list[types.GenerateContentConfig] = []
+    for candidate in (config_for_model(model, config), config, minimal):
+        if all(candidate != existing for existing in variants):
+            variants.append(candidate)
+    return variants
+
+
+def reset_preferred_variants() -> None:
+    """Forget which request variants worked (used by tests)."""
+    _preferred_variant.clear()
+
+
 async def generate_text(
     client: genai.Client,
     contents: list[types.Content],
@@ -277,25 +310,34 @@ async def generate_text(
     settings: Settings,
 ) -> GeminiText | None:
     """
-    Generate text, walking the model fallback chain. Returns None (caller uses its local engine) on
-    timeout, auth/quota/request errors, empty or blocked answers, or when every model is unavailable.
+    Generate text, walking the model fallback chain within an overall time budget. Returns None (the
+    caller then uses its local engine) when no model answers usefully in time.
 
-    A missing model moves straight to the next candidate; an "unavailable" (5xx/overloaded) model is
-    retried once after a short pause before moving on; a timed-out model moves on as well. Each of
-    those trips the model's circuit breaker so following requests skip it for a while.
+    Per model: a 400 moves to a simpler request variant; an "unavailable" error is retried once after
+    a short pause; a missing, overloaded, quota-limited or timed-out model trips its circuit breaker
+    and the next model is tried. The whole attempt never exceeds `genai_budget_seconds`.
     """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.genai_budget_seconds
     discovered = await discover_models(client)
     for model in available_models(settings.gemini_model, discovered=discovered):
-        model_config = config_for_model(model, config)
-        for attempt in range(2):
+        variants = request_variants(model, config)
+        variant = min(_preferred_variant.get(model, 0), len(variants) - 1)
+        retried_unavailable = False
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 1.0:
+                logger.warning("Gemini time budget (%.0fs) used up; using local engine.", settings.genai_budget_seconds)
+                record_status("degraded", "timeout", model)
+                return None
             try:
                 response = await asyncio.wait_for(
-                    client.aio.models.generate_content(model=model, contents=contents, config=model_config),
-                    timeout=settings.genai_timeout_seconds,
+                    client.aio.models.generate_content(model=model, contents=contents, config=variants[variant]),
+                    timeout=min(settings.genai_timeout_seconds, remaining),
                 )
                 text = (response.text or "").strip()
             except TimeoutError as exc:
-                logger.warning("Gemini (%s) timed out after %.0fs; trying the next model.", model, settings.genai_timeout_seconds)
+                logger.warning("Gemini (%s) did not answer in time; trying the next model.", model)
                 record_status("degraded", "timeout", model, exc)
                 trip_breaker(model)
                 break
@@ -303,19 +345,21 @@ async def generate_text(
                 # The API key travels in a request header, so it never appears in SDK error messages.
                 reason = classify_error(exc)
                 logger.warning(
-                    "Gemini (%s) request failed [%s, code=%s] (%s: %s).",
+                    "Gemini (%s, request variant %d) failed [%s, code=%s] (%s: %s).",
                     model,
+                    variant,
                     reason,
                     error_code_of(exc),
                     type(exc).__name__,
                     str(exc)[:300],
                 )
                 record_status("degraded", reason, model, exc)
-                if reason == "invalid_request" and model_config is not config:
-                    model_config = config  # the model rejected our thinking setting: retry with defaults
+                if reason == "invalid_request" and variant + 1 < len(variants):
+                    variant += 1  # the model rejected a field: retry with a simpler request
                     continue
-                if reason == "unavailable" and attempt == 0:
-                    await asyncio.sleep(UNAVAILABLE_RETRY_DELAY_SECONDS)
+                if reason == "unavailable" and not retried_unavailable:
+                    retried_unavailable = True
+                    await asyncio.sleep(min(UNAVAILABLE_RETRY_DELAY_SECONDS, max(0.0, remaining - 1.0)))
                     continue
                 if reason in NEXT_MODEL_REASONS:
                     trip_breaker(model)
@@ -326,6 +370,7 @@ async def generate_text(
                 logger.info("Gemini (%s) returned no text (possibly safety-blocked); using local engine.", model)
                 record_status("degraded", "empty_response", model)
                 return None
+            _preferred_variant[model] = variant
             record_status("ok", None, model)
             return GeminiText(model=model, text=text)
 

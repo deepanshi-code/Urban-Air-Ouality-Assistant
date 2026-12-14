@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from backend.config import get_settings
-from backend.services import air_data
+from backend.services import air_data, open_meteo
 from backend.services.cache import TTLCache
 
 
@@ -111,9 +111,9 @@ async def test_search_offline_returns_curated_matches() -> None:
 def test_hourly_alignment_starts_at_current_hour() -> None:
     times = [f"2026-11-28T{h:02d}:00" for h in range(24)] + [f"2026-11-29T{h:02d}:00" for h in range(24)]
     values = list(range(48))
-    aligned = air_data._align_hourly_to_now(times, values, "2026-11-28T15:00")
+    aligned = open_meteo.align_hourly_to_now(times, values, "2026-11-28T15:00")
     assert aligned is not None and aligned[0] == 15 and len(aligned) == 24
-    assert air_data._align_hourly_to_now([], [], None) is None
+    assert open_meteo.align_hourly_to_now([], [], None) is None
 
 
 def test_find_curated_city_by_name_and_coordinates() -> None:

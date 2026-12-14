@@ -35,6 +35,8 @@ export const LIMITS = {
 export const CLIENT_ID_STORAGE_KEY = 'uaqa-client-id';
 export const THEME_STORAGE_KEY = 'uaqa-theme';
 export const LANGUAGE_STORAGE_KEY = 'uaqa-language';
+/** Set once the household is saved or the setup prompt is dismissed. */
+export const SETUP_STORAGE_KEY = 'uaqa-setup-done';
 export const SEARCH_DEBOUNCE_MS = 300;
 export const DEFAULT_CITY = 'New Delhi';
 
@@ -57,3 +59,4 @@ export function isReportType(value: string): value is ReportType {
 export function isSeverity(value: string): value is Severity {
   return (SEVERITIES as readonly string[]).includes(value);
 }
+

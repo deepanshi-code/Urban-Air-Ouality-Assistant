@@ -102,6 +102,26 @@ describe('AssistantChat', () => {
     expect(screen.getByRole('radio', { name: 'हिंदी' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('notes when a Hindi question was answered in English by the local engine', async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'hi');
+    mockFetch({ 'POST /api/chat': { ...reply, engine: 'Local Atmospheric AI Engine (ML + Grounded NLG)' } });
+    const { user, input } = renderChat();
+    await user.type(input, 'Namaste');
+    await user.click(screen.getByRole('button', { name: /ask ai: send message/i }));
+    await screen.findByText('Tonight’s plan');
+    expect(screen.getByRole('note')).toHaveTextContent('Hindi answers need Gemini');
+  });
+
+  it('shows no language note when Gemini answered the Hindi question', async () => {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'hi');
+    mockFetch({ 'POST /api/chat': reply });
+    const { user, input } = renderChat();
+    await user.type(input, 'Namaste');
+    await user.click(screen.getByRole('button', { name: /ask ai: send message/i }));
+    await screen.findByText('Tonight’s plan');
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
   it('enforces the maximum message length', async () => {
     mockFetch({});
     const { user, input } = renderChat();

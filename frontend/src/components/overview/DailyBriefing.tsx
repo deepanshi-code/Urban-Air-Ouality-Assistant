@@ -5,6 +5,7 @@ import { ErrorAlert } from '../ErrorAlert';
 import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../ui';
 import { LANGUAGE_OPTIONS } from '../assistant/chatContent';
+import { HindiFallbackNotice } from '../HindiFallbackNotice';
 
 interface DailyBriefingProps {
   location: AirQualityData['location'];
@@ -80,6 +81,7 @@ export function DailyBriefing({ location, profile, language, onLanguageChange }:
         <BriefingSkeleton />
       ) : (
         <div lang={data.language} className={`transition-opacity motion-reduce:transition-none ${loading ? 'opacity-60' : ''}`}>
+          {language === 'hi' && data.language !== 'hi' && <HindiFallbackNotice className="mb-3 bg-raised" />}
           <p className="text-lg sm:text-xl font-semibold text-ink tracking-tight">{data.headline}</p>
           <p className="mt-1.5 text-sm text-ink-2 leading-relaxed max-w-3xl">{data.summary}</p>
           {data.actions.length > 0 && (

@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, BrainCircuit, Compass, Leaf, Sliders, Users } from 'lucide-react';
 import type { HouseholdProfile, RecommendationItem } from './types/air';
-import { DEFAULT_CITY } from './constants';
+import { DEFAULT_CITY, SETUP_STORAGE_KEY } from './constants';
+import { readStorage, writeStorage } from './utils/storage';
 import { describeError } from './utils/api';
 import { useCityData } from './hooks/useCityData';
 import { useHouseholdData } from './hooks/useHouseholdData';
@@ -11,6 +12,7 @@ import type { CitySelection } from './components/CitySearch';
 import { ErrorAlert } from './components/ErrorAlert';
 import { AppHeader } from './components/layout/AppHeader';
 import { LocationBar } from './components/layout/LocationBar';
+import { SetupPrompt } from './components/layout/SetupPrompt';
 import { OverviewPanel } from './components/OverviewPanel';
 import { ProfileModal } from './components/ProfileModal';
 import { panelDomId, tabDomId, type TabItem } from './components/TabNav';
@@ -83,8 +85,15 @@ export default function App() {
   };
 
   /** Throws on failure so the profile dialog can show the error inline. */
+  const [setupDone, setSetupDone] = useState(() => readStorage(SETUP_STORAGE_KEY) === '1');
+  const finishSetup = () => {
+    writeStorage(SETUP_STORAGE_KEY, '1');
+    setSetupDone(true);
+  };
+
   const handleSaveProfile = async (nextProfile: HouseholdProfile) => {
     const saved = await household.saveProfile(nextProfile);
+    finishSetup();
     await city.refreshRecommendations(saved);
   };
 
@@ -188,6 +197,8 @@ export default function App() {
         </p>
 
         <LocationBar airData={airData} genai={genai} onSelectPreset={(name) => handleSelectCity({ name })} />
+
+        {airData && !setupDone && <SetupPrompt onSetUp={() => setProfileModalOpen(true)} onDismiss={finishSetup} />}
 
         {error && <ErrorAlert message={error} onRetry={() => void city.retry()} />}
 

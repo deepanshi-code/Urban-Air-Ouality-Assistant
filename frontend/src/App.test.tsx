@@ -256,6 +256,32 @@ describe('App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/permission denied/i);
   });
 
+  it('invites first-time visitors to set up their household, and remembers dismissal', async () => {
+    mockBackend();
+    const { user, unmount } = await renderLoaded();
+    const prompt = screen.getByRole('region', { name: 'Make the advice fit your home' });
+
+    await user.click(within(prompt).getByRole('button', { name: 'Set up household' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss household setup prompt' }));
+    expect(screen.queryByRole('region', { name: 'Make the advice fit your home' })).toBeNull();
+    unmount();
+
+    mockBackend();
+    await renderLoaded();
+    expect(screen.queryByRole('region', { name: 'Make the advice fit your home' })).toBeNull();
+  });
+
+  it('hides the setup prompt once the household is saved', async () => {
+    mockBackend({ 'POST /api/profile': profileFixture });
+    const { user } = await renderLoaded();
+    await user.click(screen.getByRole('button', { name: 'Set up household' }));
+    await user.click(screen.getByRole('button', { name: /save & tailor plan/i }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Make the advice fit your home' })).toBeNull());
+  });
+
   it('saves the profile and refreshes recommendations with it', async () => {
     const saved = { ...profileFixture, household_name: 'Renamed Family' };
     const fetchMock = mockBackend({ 'POST /api/profile': saved });
@@ -278,7 +304,7 @@ describe('App', () => {
       'GET /api/health': () => jsonResponse({}, 500),
     });
     const { user } = await renderLoaded();
-    expect(screen.getByText('Tailored for Sharma Family')).toBeInTheDocument();
+    expect(screen.getByText('Tailored for Your household')).toBeInTheDocument();
     expect(screen.getByTestId('engine-badge')).toHaveTextContent('Local AI');
 
     await user.click(screen.getByRole('tab', { name: 'AI Model Lab' }));

@@ -33,6 +33,7 @@ def _reset_state() -> None:
     briefing.clear_cache()
     gemini.reset_breakers()
     gemini.reset_discovery()
+    gemini.reset_preferred_variants()
     main.general_limiter.reset()
     main.chat_limiter.reset()
 

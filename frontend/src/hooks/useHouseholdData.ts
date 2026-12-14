@@ -8,12 +8,13 @@ import type {
 } from '../types/air';
 import { api } from '../utils/api';
 
+/** Neutral starting point until the household is set up; no health conditions are assumed. */
 const DEFAULT_PROFILE: HouseholdProfile = {
-  household_name: 'Sharma Family',
-  household_size: 4,
-  has_children: true,
+  household_name: 'Your household',
+  household_size: 3,
+  has_children: false,
   has_elderly: false,
-  has_asthma: true,
+  has_asthma: false,
   commute_mode: 'car',
   cooking_fuel: 'gas',
   has_purifier: false,

@@ -128,8 +128,8 @@ async def test_invalid_request_does_not_retry(delhi, monkeypatch) -> None:
 
     monkeypatch.setattr(gemini, "get_genai_client", lambda _s: _client(_Models()))
     await genai_engine.generate_assistant_response("Help", delhi, {}, settings=KEYED)
-    # One retry without the thinking setting, then give up: no other models are tried.
-    assert calls == [KEYED.gemini_model, KEYED.gemini_model]
+    # Tuned, without thinking, then minimal; after that give up: no other models are tried.
+    assert calls == [KEYED.gemini_model] * 3
 
 
 async def test_timeout_status_records_type(delhi, monkeypatch) -> None:
@@ -344,3 +344,62 @@ async def test_discovery_note_reports_outcome_without_details() -> None:
     ok_client, _ = _discovery_client([_ListedModel("models/gemini-3-flash", ["generateContent"])])
     await gemini.discover_models(ok_client, now=gemini.DISCOVERY_RETRY_SECONDS + 1)
     assert gemini.discovery_note() == "ok (1 listed)"
+
+
+def test_request_variants_simplify_progressively() -> None:
+    from google.genai import types
+
+    full = types.GenerateContentConfig(
+        system_instruction="Ground in telemetry.",
+        temperature=0.4,
+        max_output_tokens=2048,
+        safety_settings=gemini.SAFETY_SETTINGS,
+        response_mime_type="application/json",
+        response_json_schema={"type": "object"},
+    )
+    tuned, plain, minimal = gemini.request_variants("gemini-3-flash", full)
+    assert tuned.thinking_config is not None and plain.thinking_config is None
+    assert plain.safety_settings and plain.temperature == 0.4
+    assert minimal.safety_settings is None and minimal.temperature is None and minimal.thinking_config is None
+    # The grounding, token cap and output format always survive.
+    assert minimal.system_instruction == "Ground in telemetry."
+    assert minimal.max_output_tokens == 2048 and minimal.response_json_schema == {"type": "object"}
+
+
+async def test_working_variant_is_remembered() -> None:
+    from google.genai import types
+
+    seen: list[object] = []
+
+    async def generate(model, config):
+        seen.append(config.safety_settings)
+        if config.safety_settings:
+            raise RuntimeError("400 INVALID_ARGUMENT: unsupported field")
+        return SimpleNamespace(text="Seal windows.")
+
+    client, _ = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-3-flash", genai_timeout_seconds=1)
+    cfg = types.GenerateContentConfig(system_instruction="x", safety_settings=gemini.SAFETY_SETTINGS)
+    assert await gemini.generate_text(client, [], cfg, settings) is not None
+    first_round = len(seen)
+    assert first_round == 3  # tuned and no-thinking variants rejected, minimal accepted
+    assert await gemini.generate_text(client, [], cfg, settings) is not None
+    assert len(seen) == first_round + 1  # next request starts with the variant that worked
+
+
+async def test_total_time_budget_caps_the_wait() -> None:
+    import asyncio
+    import time
+
+    from google.genai import types
+
+    async def generate(model, config):
+        await asyncio.sleep(5)
+        return SimpleNamespace(text="late")
+
+    client, _ = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-3-flash", genai_timeout_seconds=1.0, genai_budget_seconds=2.5)
+    started = time.monotonic()
+    assert await gemini.generate_text(client, [], types.GenerateContentConfig(), settings) is None
+    assert time.monotonic() - started < 3.5  # never more than the budget (plus scheduling slack)
+    assert gemini.genai_status()["reason"] == "timeout"

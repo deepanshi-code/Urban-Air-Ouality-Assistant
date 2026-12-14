@@ -153,7 +153,7 @@ async def test_briefing_cache_avoids_second_model_call(delhi, monkeypatch) -> No
     second = await briefing.generate_briefing(delhi, {}, "en", "city:new delhi", settings=KEYED)
     assert first is second
     assert len(models.calls) == 1
-    await briefing.generate_briefing(delhi, {"has_asthma": False}, "en", "city:new delhi", settings=KEYED)
+    await briefing.generate_briefing(delhi, {"has_asthma": True}, "en", "city:new delhi", settings=KEYED)
     await briefing.generate_briefing(delhi, {}, "hi", "city:new delhi", settings=KEYED)
     assert len(models.calls) == 3  # profile and language are part of the key
 

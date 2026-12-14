@@ -55,6 +55,7 @@ export function AssistantChat({ airData, profile, genai, language, onLanguageCha
           role: 'assistant',
           headline: res.headline,
           engine: res.engine,
+          notice: language === 'hi' && !/gemini/i.test(res.engine) ? 'hindi-unavailable' : undefined,
           content: res.reply,
           impact_cards: res.impact_cards,
           suggested_followups: res.suggested_followups,

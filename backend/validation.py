@@ -22,6 +22,7 @@ from starlette.requests import Request
 
 from backend.errors import ApiError
 from backend.models import ChatRole, ChatTurn, HouseholdProfile, Language, ReportInput, TrackerAction, WhatIfChoices
+from backend.services.moderation import moderate_report
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -213,8 +214,13 @@ def parse_city_list(raw: str | None) -> list[str]:
 
 
 def validate_report(body: Mapping[str, Any]) -> ReportInput:
-    """Validate a new community report submission."""
-    return {
+    """
+    Validate a new community report submission and apply content moderation.
+
+    Moderation (see backend.services.moderation) rejects links, contact details and obvious spam
+    with ApiError(422). The duplicate-flood check needs stored reports, so the route applies it.
+    """
+    report: ReportInput = {
         "city": clean_text(body.get("city"), "city", 100, default="New Delhi"),
         "neighborhood": clean_text(body.get("neighborhood"), "neighborhood", 80, default="Central Block"),
         "report_type": parse_enum(body.get("report_type"), "report_type", REPORT_TYPES, REPORT_TYPES[1]),
@@ -222,6 +228,8 @@ def validate_report(body: Mapping[str, Any]) -> ReportInput:
         "description": clean_text(body.get("description"), "description", 400, required=True),
         "author": clean_text(body.get("author"), "author", 40, default="Community Member"),
     }
+    moderate_report(report)
+    return report
 
 
 def parse_report_id(value: Any) -> int:

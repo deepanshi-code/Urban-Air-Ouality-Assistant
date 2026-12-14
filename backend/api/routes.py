@@ -24,6 +24,7 @@ from backend.services.air_data import fetch_air_quality, search_cities
 from backend.services.cities import preset_names
 from backend.services.compare import compare_cities
 from backend.services.impact_engine import build_recommendations, run_what_if_simulation
+from backend.services.moderation import ensure_not_duplicate
 from backend.validation import (
     LocationQuery,
     clean_text,
@@ -187,6 +188,7 @@ async def community_endpoint(request: Request) -> JSONResponse:
         return JSONResponse({"reports": reports})
 
     report = validate_report(body)
+    ensure_not_duplicate(report, await run_in_threadpool(storage.list_community_reports, report["city"]))
     return JSONResponse({"reports": await run_in_threadpool(storage.add_community_report, report)}, status_code=201)
 
 
