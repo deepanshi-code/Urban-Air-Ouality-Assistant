@@ -13,6 +13,7 @@ import asyncio
 import logging
 import re
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -275,6 +276,19 @@ class GeminiText:
 # so later requests skip variants the model is known to reject.
 _preferred_variant: dict[str, int] = {}
 
+# Short trail of recent attempts (model, request variant, outcome category, seconds) for
+# /api/health, so a failing chain can be diagnosed without server logs. Never holds messages.
+_attempts: deque[dict[str, object]] = deque(maxlen=12)
+
+
+def _log_attempt(model: str, variant: int, outcome: str, started: float, loop: asyncio.AbstractEventLoop) -> None:
+    _attempts.append({"model": model, "variant": variant, "outcome": outcome, "seconds": round(loop.time() - started, 1)})
+
+
+def recent_attempts() -> list[dict[str, object]]:
+    """Most recent Gemini attempts, oldest first (categories and timings only)."""
+    return list(_attempts)
+
 
 def request_variants(model: str, config: types.GenerateContentConfig) -> list[types.GenerateContentConfig]:
     """
@@ -299,8 +313,9 @@ def request_variants(model: str, config: types.GenerateContentConfig) -> list[ty
 
 
 def reset_preferred_variants() -> None:
-    """Forget which request variants worked (used by tests)."""
+    """Forget which request variants worked and the attempt trail (used by tests)."""
     _preferred_variant.clear()
+    _attempts.clear()
 
 
 async def generate_text(
@@ -330,6 +345,7 @@ async def generate_text(
                 logger.warning("Gemini time budget (%.0fs) used up; using local engine.", settings.genai_budget_seconds)
                 record_status("degraded", "timeout", model)
                 return None
+            started = loop.time()
             try:
                 response = await asyncio.wait_for(
                     client.aio.models.generate_content(model=model, contents=contents, config=variants[variant]),
@@ -337,6 +353,7 @@ async def generate_text(
                 )
                 text = (response.text or "").strip()
             except TimeoutError as exc:
+                _log_attempt(model, variant, "timeout", started, loop)
                 logger.warning("Gemini (%s) did not answer in time; trying the next model.", model)
                 record_status("degraded", "timeout", model, exc)
                 trip_breaker(model)
@@ -344,6 +361,7 @@ async def generate_text(
             except Exception as exc:  # SDK raises several error types; never fail the user request.
                 # The API key travels in a request header, so it never appears in SDK error messages.
                 reason = classify_error(exc)
+                _log_attempt(model, variant, reason, started, loop)
                 logger.warning(
                     "Gemini (%s, request variant %d) failed [%s, code=%s] (%s: %s).",
                     model,
@@ -366,6 +384,7 @@ async def generate_text(
                     break  # try the next candidate model
                 return None
 
+            _log_attempt(model, variant, "ok" if text else "empty_response", started, loop)
             if not text:
                 logger.info("Gemini (%s) returned no text (possibly safety-blocked); using local engine.", model)
                 record_status("degraded", "empty_response", model)

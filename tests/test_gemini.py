@@ -403,3 +403,23 @@ async def test_total_time_budget_caps_the_wait() -> None:
     assert await gemini.generate_text(client, [], types.GenerateContentConfig(), settings) is None
     assert time.monotonic() - started < 3.5  # never more than the budget (plus scheduling slack)
     assert gemini.genai_status()["reason"] == "timeout"
+
+
+async def test_attempt_trail_records_each_step_without_messages() -> None:
+    from google.genai import types
+
+    async def generate(model, config):
+        if config.thinking_config is not None:
+            raise RuntimeError("400 INVALID_ARGUMENT: secret detail about thinking")
+        return SimpleNamespace(text="Seal windows.")
+
+    client, _ = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-3-flash", genai_timeout_seconds=1)
+    await gemini.generate_text(client, [], types.GenerateContentConfig(system_instruction="x"), settings)
+    trail = gemini.recent_attempts()
+    assert [(a["model"], a["variant"], a["outcome"]) for a in trail] == [
+        ("gemini-3-flash", 0, "invalid_request"),
+        ("gemini-3-flash", 1, "ok"),
+    ]
+    assert all(isinstance(a["seconds"], float) for a in trail)
+    assert "secret" not in str(trail)
