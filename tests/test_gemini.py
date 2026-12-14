@@ -157,7 +157,8 @@ def test_thinking_disabled_only_for_25_flash() -> None:
     flash = gemini.config_for_model("gemini-2.5-flash", base)
     assert flash.thinking_config is not None and flash.thinking_config.thinking_budget == 0
     latest = gemini.config_for_model("gemini-flash-latest", base)
-    assert latest.thinking_config is not None and latest.thinking_config.thinking_level == types.ThinkingLevel.MINIMAL
+    # Gemini 3.x Flash rejects MINIMAL live, so LOW is the first choice for non-2.5 models.
+    assert latest.thinking_config is not None and latest.thinking_config.thinking_level == types.ThinkingLevel.LOW
     pro = gemini.config_for_model("gemini-3-pro", base)
     assert pro.thinking_config is not None and pro.thinking_config.thinking_level == types.ThinkingLevel.LOW
     assert base.thinking_config is None  # original config is not mutated
@@ -311,7 +312,8 @@ async def test_rejected_thinking_setting_is_retried_with_defaults() -> None:
     settings = Settings(gemini_api_key="k", gemini_model="gemini-3-flash", genai_timeout_seconds=1)
     result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
     assert result is not None and result.text == "Seal windows."
-    assert seen[0] is not None and seen[1] is None
+    # LOW level, then zero budget, are both rejected; the default-thinking request is accepted.
+    assert seen[0] is not None and seen[1] is not None and seen[2] is None
 
 
 def test_unsupported_setting_is_not_mistaken_for_missing_model() -> None:
@@ -357,8 +359,11 @@ def test_request_variants_simplify_progressively() -> None:
         response_mime_type="application/json",
         response_json_schema={"type": "object"},
     )
-    tuned, plain, minimal = gemini.request_variants("gemini-3-flash", full)
-    assert tuned.thinking_config is not None and plain.thinking_config is None
+    low, zero_budget, plain, minimal = gemini.request_variants("gemini-3-flash", full)
+    assert low.thinking_config is not None and low.thinking_config.thinking_level == types.ThinkingLevel.LOW
+    assert zero_budget.thinking_config is not None and zero_budget.thinking_config.thinking_budget == 0
+    assert plain.thinking_config is None
+    assert len(gemini.request_variants("gemini-2.5-flash", full)) == 3  # one light option for 2.5 models
     assert plain.safety_settings and plain.temperature == 0.4
     assert minimal.safety_settings is None and minimal.temperature is None and minimal.thinking_config is None
     # The grounding, token cap and output format always survive.
@@ -382,7 +387,7 @@ async def test_working_variant_is_remembered() -> None:
     cfg = types.GenerateContentConfig(system_instruction="x", safety_settings=gemini.SAFETY_SETTINGS)
     assert await gemini.generate_text(client, [], cfg, settings) is not None
     first_round = len(seen)
-    assert first_round == 3  # tuned and no-thinking variants rejected, minimal accepted
+    assert first_round == 4  # two light-thinking variants and the default one rejected, minimal accepted
     assert await gemini.generate_text(client, [], cfg, settings) is not None
     assert len(seen) == first_round + 1  # next request starts with the variant that worked
 
@@ -419,7 +424,24 @@ async def test_attempt_trail_records_each_step_without_messages() -> None:
     trail = gemini.recent_attempts()
     assert [(a["model"], a["variant"], a["outcome"]) for a in trail] == [
         ("gemini-3-flash", 0, "invalid_request"),
-        ("gemini-3-flash", 1, "ok"),
+        ("gemini-3-flash", 1, "invalid_request"),
+        ("gemini-3-flash", 2, "ok"),
     ]
     assert all(isinstance(a["seconds"], float) for a in trail)
     assert "secret" not in str(trail)
+
+
+async def test_low_thinking_is_preferred_when_minimal_would_be_rejected() -> None:
+    """Mirrors the live trail: a model that rejects MINIMAL but accepts LOW answers on the first try."""
+    from google.genai import types
+
+    async def generate(model, config):
+        level = config.thinking_config.thinking_level if config.thinking_config else None
+        if level == types.ThinkingLevel.MINIMAL:
+            raise RuntimeError("400 INVALID_ARGUMENT: thinking level not supported")
+        return SimpleNamespace(text="Seal windows.")
+
+    client, calls = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-3.8-flash", genai_timeout_seconds=1)
+    result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
+    assert result is not None and calls.count("gemini-3.8-flash") == 1

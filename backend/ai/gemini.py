@@ -159,21 +159,26 @@ def get_genai_client(settings: Settings) -> genai.Client | None:
     return _get_client(settings.gemini_api_key, settings.use_vertex_ai, settings.gcp_project, settings.gcp_location)
 
 
-def config_for_model(model: str, config: types.GenerateContentConfig) -> types.GenerateContentConfig:
+def thinking_options(model: str) -> list[types.ThinkingConfig]:
     """
-    Keep "thinking" as light as each model allows: grounded advice doesn't need extended reasoning,
-    and heavy thinking caused timeouts on the free hosting tier.
+    Light "thinking" settings to try, fastest first. Grounded advice doesn't need extended
+    reasoning, and a model's default (heavy) thinking took 4–15 s per reply on free hosting.
 
-    2.5-generation models take a zero thinking budget; newer models take a thinking level instead
-    (MINIMAL for Flash, LOW otherwise). If a model rejects the setting, `generate_text` retries
-    with the caller's original config.
+    Support differs by generation and was observed live: Gemini 3.x Flash rejects the MINIMAL
+    level with a 400, so LOW comes first, then a zero thinking budget (the 2.5-era parameter).
+    Rejections return in well under a second, so trying the next option is cheap.
     """
     if "2.5" in model:
-        thinking = types.ThinkingConfig(thinking_budget=0)
-    else:
-        level = types.ThinkingLevel.MINIMAL if "flash" in model else types.ThinkingLevel.LOW
-        thinking = types.ThinkingConfig(thinking_level=level)
-    return config.model_copy(update={"thinking_config": thinking})
+        return [types.ThinkingConfig(thinking_budget=0)]
+    return [
+        types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
+        types.ThinkingConfig(thinking_budget=0),
+    ]
+
+
+def config_for_model(model: str, config: types.GenerateContentConfig) -> types.GenerateContentConfig:
+    """The caller's config with the model's preferred (first) light thinking setting applied."""
+    return config.model_copy(update={"thinking_config": thinking_options(model)[0]})
 
 
 def _model_version(name: str) -> float:
@@ -272,7 +277,7 @@ class GeminiText:
     text: str
 
 
-# Which request variant (0 = as tuned, 1 = without thinking, 2 = minimal) last worked per model,
+# Which request variant (index into request_variants) last worked per model,
 # so later requests skip variants the model is known to reject.
 _preferred_variant: dict[str, int] = {}
 
@@ -294,9 +299,9 @@ def request_variants(model: str, config: types.GenerateContentConfig) -> list[ty
     """
     Progressively simpler versions of a request, tried in order when a model answers 400.
 
-    0. as tuned for the model (thinking setting applied);
-    1. the caller's config without a thinking setting;
-    2. minimal: only the grounding instruction, token cap and output format (no sampling or safety
+    1. the caller's config with each light thinking setting the model may accept (fastest first);
+    2. the caller's config without a thinking setting (the model's default thinking);
+    3. minimal: only the grounding instruction, token cap and output format (no sampling or safety
        overrides), for models that reject newer or optional fields.
     """
     minimal = types.GenerateContentConfig(
@@ -306,7 +311,8 @@ def request_variants(model: str, config: types.GenerateContentConfig) -> list[ty
         response_json_schema=config.response_json_schema,
     )
     variants: list[types.GenerateContentConfig] = []
-    for candidate in (config_for_model(model, config), config, minimal):
+    light = [config.model_copy(update={"thinking_config": t}) for t in thinking_options(model)]
+    for candidate in (*light, config, minimal):
         if all(candidate != existing for existing in variants):
             variants.append(candidate)
     return variants
