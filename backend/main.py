@@ -23,6 +23,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.routing import BaseRoute, Mount
 from starlette.staticfiles import StaticFiles
 
+from backend.ai.gemini import start_warm_up
 from backend.api.limits import chat_limiter, client_ip, general_limiter
 from backend.api.routes import API_ROUTES
 from backend.config import get_settings
@@ -48,7 +49,11 @@ async def lifespan(_app: Starlette) -> AsyncIterator[None]:
     """Configure logging and the database on startup; close pooled HTTP connections on shutdown."""
     configure_logging()
     await run_in_threadpool(storage.init_db)
+    # Pick a responsive Gemini model in the background so the first chat after a restart is fast.
+    warmup = start_warm_up(settings)
     yield
+    if warmup is not None and not warmup.done():
+        warmup.cancel()
     await close_http_client()
 
 

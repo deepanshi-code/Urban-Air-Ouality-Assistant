@@ -10,6 +10,7 @@ Google Gemini plumbing: client creation, the model fallback chain, and call-stat
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
@@ -347,6 +348,8 @@ async def generate_text(
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + settings.genai_budget_seconds
+    # Right after a restart, let the warm-up finish (bounded) so we start with a model known to answer.
+    await _await_warm_up(min(WARMUP_TIMEOUT_SECONDS + 1.0, settings.genai_budget_seconds - 8.0))
     discovered = await discover_models(client)
     for model in available_models(settings.gemini_model, discovered=discovered):
         variants = request_variants(model, config)
@@ -410,3 +413,88 @@ async def generate_text(
 
     logger.warning("No configured Gemini model is available; using local engine.")
     return None
+
+
+WARMUP_TIMEOUT_SECONDS = 10.0
+_warmup_task: asyncio.Task[str | None] | None = None
+WARMUP_MAX_MODELS = 6
+_WARMUP_PROMPT = [types.Content(role="user", parts=[types.Part.from_text(text="Reply with OK.")])]
+
+
+async def _probe_model(client: genai.Client, model: str, loop: asyncio.AbstractEventLoop) -> tuple[str, int, float] | None:
+    """Send one tiny request, walking the request variants on 400s. Returns (model, variant, seconds) or None."""
+    variants = request_variants(model, types.GenerateContentConfig(max_output_tokens=16))
+    for variant, config in enumerate(variants):
+        started = loop.time()
+        try:
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(model=model, contents=_WARMUP_PROMPT, config=config),
+                timeout=WARMUP_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            _log_attempt(model, variant, "warmup_timeout", started, loop)
+            return None
+        except Exception as exc:  # warm-up must never fail startup
+            reason = classify_error(exc)
+            _log_attempt(model, variant, f"warmup_{reason}", started, loop)
+            if reason == "invalid_request":
+                continue  # try a simpler request for this model
+            return None
+        seconds = loop.time() - started
+        _log_attempt(model, variant, "warmup_ok" if (response.text or "").strip() else "warmup_empty", started, loop)
+        return (model, variant, seconds) if (response.text or "").strip() else None
+    return None
+
+
+async def warm_up(settings: Settings) -> str | None:
+    """
+    Probe the candidate models in parallel once at startup and make the fastest working one the first
+    choice, so the first user request after a restart doesn't wait on overloaded models. Never raises;
+    returns the chosen model (or None when GenAI is off or nothing answered).
+    """
+    global _last_good_model
+    client = get_genai_client(settings)
+    if client is None:
+        return None
+    try:
+        loop = asyncio.get_running_loop()
+        discovered = await discover_models(client)
+        candidates = available_models(settings.gemini_model, discovered=discovered)[:WARMUP_MAX_MODELS]
+        results = await asyncio.gather(*(_probe_model(client, m, loop) for m in candidates))
+        working = [r for r in results if r is not None]
+        if not working:
+            logger.warning("Gemini warm-up: no model answered; the request-time fallback chain still applies.")
+            return None
+        model, variant, seconds = min(working, key=lambda r: r[2])
+        _last_good_model = model
+        _preferred_variant[model] = variant
+        logger.info("Gemini warm-up: %s answered fastest (%.1fs); using it first.", model, seconds)
+        return model
+    except Exception as exc:  # pragma: no cover - defensive: startup must not fail because of GenAI
+        logger.warning("Gemini warm-up failed (%s); continuing without it.", type(exc).__name__)
+        return None
+
+
+def start_warm_up(settings: Settings) -> asyncio.Task[str | None] | None:
+    """Start the warm-up in the background (from the app lifespan); requests briefly await it."""
+    global _warmup_task
+    if not settings.genai_enabled:
+        return None
+    _warmup_task = asyncio.create_task(warm_up(settings))
+    return _warmup_task
+
+
+async def _await_warm_up(max_wait: float) -> None:
+    """If the startup warm-up is still running, wait for it (bounded) so this request uses its winner."""
+    task = _warmup_task
+    if task is None or task.done() or max_wait <= 0:
+        return
+    # A slow or failed warm-up just means this request uses the normal fallback chain.
+    with contextlib.suppress(Exception):
+        await asyncio.wait_for(asyncio.shield(task), timeout=max_wait)
+
+
+def reset_warm_up() -> None:
+    """Forget the warm-up task (used by tests)."""
+    global _warmup_task
+    _warmup_task = None

@@ -464,3 +464,100 @@ async def test_last_working_model_is_tried_first() -> None:
     second = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
     assert second is not None and calls[before:] == ["gemini-flash-lite-latest"]
     assert gemini.available_models("gemini-flash-latest")[0] == "gemini-flash-lite-latest"
+
+
+# ---- startup warm-up ------------------------------------------------------------------------
+
+
+async def test_warm_up_picks_the_fastest_working_model(monkeypatch) -> None:
+    import asyncio
+
+    delays = {"gemini-flash-latest": None, "gemini-flash-lite-latest": 0.05, "gemini-2.5-flash": 0.2}
+
+    async def generate(model, config):
+        delay = delays.get(model)
+        if delay is None:
+            raise RuntimeError("503 UNAVAILABLE: overloaded")
+        await asyncio.sleep(delay)
+        return SimpleNamespace(text="OK")
+
+    client, _ = _discovery_client([], generate)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-flash-latest")
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: client)
+    chosen = await gemini.warm_up(settings)
+    assert chosen == "gemini-flash-lite-latest"
+    assert gemini.available_models("gemini-flash-latest")[0] == "gemini-flash-lite-latest"
+    outcomes = {(a["model"], a["outcome"]) for a in gemini.recent_attempts()}
+    assert ("gemini-flash-latest", "warmup_unavailable") in outcomes
+    assert ("gemini-flash-lite-latest", "warmup_ok") in outcomes
+
+
+async def test_warm_up_walks_simpler_variants_on_400(monkeypatch) -> None:
+    async def generate(model, config):
+        if config.thinking_config is not None:
+            raise RuntimeError("400 INVALID_ARGUMENT: unsupported thinking setting")
+        return SimpleNamespace(text="OK")
+
+    client, _ = _discovery_client([], generate)
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: client)
+    chosen = await gemini.warm_up(Settings(gemini_api_key="k", gemini_model="gemini-3-flash"))
+    assert chosen is not None
+    assert gemini._preferred_variant[chosen] > 0  # remembered the variant that worked
+
+
+async def test_warm_up_without_key_or_working_model_is_a_safe_no_op(monkeypatch) -> None:
+    assert await gemini.warm_up(Settings()) is None
+
+    async def generate(model, config):
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    client, _ = _discovery_client([], generate)
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: client)
+    assert await gemini.warm_up(Settings(gemini_api_key="k")) is None
+    assert gemini.available_models("gemini-2.5-flash")[0] == "gemini-2.5-flash"  # nothing promoted
+
+
+def test_app_starts_warm_up_only_when_genai_is_enabled(monkeypatch) -> None:
+    from starlette.testclient import TestClient
+
+    from backend import main
+
+    calls: list[Settings] = []
+
+    async def fake_warm_up(settings: Settings) -> None:
+        calls.append(settings)
+
+    monkeypatch.setattr(gemini, "warm_up", fake_warm_up)
+    with TestClient(main.app):
+        pass
+    assert calls == []  # tests run without a Gemini key
+
+    monkeypatch.setattr(main, "settings", Settings(gemini_api_key="k"))
+    with TestClient(main.app):
+        pass
+    assert len(calls) == 1
+
+
+async def test_requests_wait_for_a_running_warm_up(monkeypatch) -> None:
+    import asyncio
+
+    from google.genai import types
+
+    async def generate(model, config):
+        if model != "gemini-flash-lite-latest":
+            await asyncio.sleep(5)  # overloaded models would eat the budget
+        return SimpleNamespace(text="OK")
+
+    client, calls = _discovery_client([], generate)
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: client)
+    monkeypatch.setattr(gemini, "WARMUP_TIMEOUT_SECONDS", 0.3)
+    settings = Settings(gemini_api_key="k", gemini_model="gemini-flash-latest", genai_timeout_seconds=1, genai_budget_seconds=20)
+    gemini.start_warm_up(settings)  # request arrives while warm-up is running
+    result = await gemini.generate_text(client, [], types.GenerateContentConfig(), settings)
+    assert result is not None and result.model == "gemini-flash-lite-latest"
+    request_calls = calls[calls.index("gemini-flash-lite-latest") + 1 :]
+    assert "gemini-flash-lite-latest" in request_calls  # went straight to the warm-up winner
+
+
+async def test_await_warm_up_is_a_no_op_without_a_task() -> None:
+    await gemini._await_warm_up(1.0)  # returns immediately, no error

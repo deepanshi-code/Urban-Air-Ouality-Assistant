@@ -34,6 +34,7 @@ def _reset_state() -> None:
     gemini.reset_breakers()
     gemini.reset_discovery()
     gemini.reset_preferred_variants()
+    gemini.reset_warm_up()
     main.general_limiter.reset()
     main.chat_limiter.reset()
 
