@@ -1,0 +1,1262 @@
+{
+  "generated_by": "python -m scripts.benchmark_model",
+  "fingerprint": {
+    "rows": 17280,
+    "first_hour": 496752,
+    "last_hour": 498911,
+    "cities": [
+      "New Delhi",
+      "Lahore",
+      "Beijing",
+      "London",
+      "Los Angeles",
+      "Krakow",
+      "Mexico City",
+      "Seoul"
+    ],
+    "algorithm": "HistGradientBoostingRegressor (150 iterations, 31 leaves) on log(PM2.5[t+k] / PM2.5[t]), blended with persistence per horizon",
+    "protocol": {
+      "test_days": 14,
+      "validation_days": 14,
+      "train_origin_stride": 4,
+      "blend_grid": [
+        0.0,
+        0.05,
+        0.1,
+        0.15,
+        0.2,
+        0.25,
+        0.3,
+        0.35,
+        0.4,
+        0.45,
+        0.5,
+        0.55,
+        0.6,
+        0.65,
+        0.7,
+        0.75,
+        0.8,
+        0.85,
+        0.9,
+        0.95,
+        1.0
+      ]
+    },
+    "seed": 42
+  },
+  "data": {
+    "file": "backend/data/training/hourly.csv.gz",
+    "sha256": "1898591869c0d8f662c889325b193cf6bf9c276f294f70b3dc33c99cb9f05d92",
+    "manifest": "backend/data/training/manifest.json",
+    "cities": [
+      "New Delhi",
+      "Lahore",
+      "Beijing",
+      "London",
+      "Los Angeles",
+      "Krakow",
+      "Mexico City",
+      "Seoul"
+    ],
+    "rows": 17280,
+    "date_range": {
+      "start": "2026-09-02",
+      "end": "2026-11-30"
+    }
+  },
+  "protocol": {
+    "train": {
+      "targets_before": "2026-11-03"
+    },
+    "validation": {
+      "start": "2026-11-03",
+      "end_before": "2026-11-17"
+    },
+    "test": {
+      "start": "2026-11-17",
+      "end": "2026-11-30"
+    },
+    "final_training_samples": 87024,
+    "validation_samples": 62112,
+    "test_samples": 62112,
+    "seed": 42,
+    "threads": 4,
+    "environment": {
+      "python": "3.13.5",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1"
+    }
+  },
+  "methods": {
+    "model": "Model (blended with persistence, served)",
+    "model_unblended": "Model before blending",
+    "persistence": "Persistence",
+    "seasonal_naive": "Seasonal naive (24 h earlier)",
+    "climatology": "Hourly climatology",
+    "persistence_climatology_blend": "Persistence → climatology blend"
+  },
+  "aqi_categories": [
+    "Good",
+    "Moderate",
+    "Unhealthy for sensitive groups",
+    "Unhealthy",
+    "Very unhealthy",
+    "Hazardous"
+  ],
+  "blend_weights": [
+    0.25,
+    0.55,
+    0.75,
+    0.85,
+    0.85,
+    0.9,
+    0.9,
+    0.9,
+    0.9,
+    0.95,
+    0.95,
+    0.95,
+    1.0,
+    1.0,
+    0.95,
+    0.95,
+    0.95,
+    0.95,
+    0.95,
+    0.9,
+    0.85,
+    0.8,
+    0.75,
+    0.7
+  ],
+  "climatology_blend_weights_on_persistence": [
+    0.95,
+    0.9,
+    0.8,
+    0.65,
+    0.6,
+    0.55,
+    0.5,
+    0.45,
+    0.45,
+    0.45,
+    0.4,
+    0.4,
+    0.4,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.35,
+    0.4,
+    0.45,
+    0.5,
+    0.6,
+    0.65,
+    0.75
+  ],
+  "headline": {
+    "model_mae_ugm3": 21.02,
+    "model_unblended_mae_ugm3": 21.84,
+    "persistence_mae_ugm3": 29.35,
+    "skill_vs_persistence": 0.2838,
+    "best_baseline": "persistence_climatology_blend",
+    "best_baseline_mae_ugm3": 24.4,
+    "skill_vs_best_baseline": 0.1385,
+    "model_aqi_category_accuracy": 0.628,
+    "persistence_aqi_category_accuracy": 0.5435
+  },
+  "report": {
+    "overall": {
+      "model": {
+        "mae_ugm3": 21.02,
+        "rmse_ugm3": 39.45,
+        "r2_score": 0.6826,
+        "bias_ugm3": -13.61,
+        "aqi_category_accuracy": 0.628,
+        "samples": 62112
+      },
+      "model_unblended": {
+        "mae_ugm3": 21.84,
+        "rmse_ugm3": 40.78,
+        "r2_score": 0.6609,
+        "bias_ugm3": -15.41,
+        "aqi_category_accuracy": 0.6153,
+        "samples": 62112
+      },
+      "persistence": {
+        "mae_ugm3": 29.35,
+        "rmse_ugm3": 53.38,
+        "r2_score": 0.419,
+        "bias_ugm3": -1.88,
+        "aqi_category_accuracy": 0.5435,
+        "samples": 62112
+      },
+      "seasonal_naive": {
+        "mae_ugm3": 26.52,
+        "rmse_ugm3": 48.08,
+        "r2_score": 0.5287,
+        "bias_ugm3": -3.17,
+        "aqi_category_accuracy": 0.5412,
+        "samples": 62112
+      },
+      "climatology": {
+        "mae_ugm3": 30.06,
+        "rmse_ugm3": 51.1,
+        "r2_score": 0.4675,
+        "bias_ugm3": -16.49,
+        "aqi_category_accuracy": 0.5061,
+        "samples": 62112
+      },
+      "persistence_climatology_blend": {
+        "mae_ugm3": 24.4,
+        "rmse_ugm3": 43.51,
+        "r2_score": 0.614,
+        "bias_ugm3": -8.75,
+        "aqi_category_accuracy": 0.6037,
+        "samples": 62112
+      }
+    },
+    "by_horizon": [
+      {
+        "horizon_h": 1,
+        "methods": {
+          "model": {
+            "mae_ugm3": 6.54,
+            "rmse_ugm3": 14.17,
+            "r2_score": 0.9582,
+            "bias_ugm3": -2.4,
+            "aqi_category_accuracy": 0.8709,
+            "samples": 2680
+          },
+          "model_unblended": {
+            "mae_ugm3": 12.7,
+            "rmse_ugm3": 26.63,
+            "r2_score": 0.8524,
+            "bias_ugm3": -9.16,
+            "aqi_category_accuracy": 0.7586,
+            "samples": 2680
+          },
+          "persistence": {
+            "mae_ugm3": 7.05,
+            "rmse_ugm3": 15.03,
+            "r2_score": 0.953,
+            "bias_ugm3": -0.14,
+            "aqi_category_accuracy": 0.8616,
+            "samples": 2680
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 26.39,
+            "rmse_ugm3": 47.72,
+            "r2_score": 0.5259,
+            "bias_ugm3": -2.82,
+            "aqi_category_accuracy": 0.5399,
+            "samples": 2680
+          },
+          "climatology": {
+            "mae_ugm3": 29.54,
+            "rmse_ugm3": 50.4,
+            "r2_score": 0.4712,
+            "bias_ugm3": -15.79,
+            "aqi_category_accuracy": 0.5082,
+            "samples": 2680
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 7.05,
+            "rmse_ugm3": 14.83,
+            "r2_score": 0.9542,
+            "bias_ugm3": -0.93,
+            "aqi_category_accuracy": 0.8567,
+            "samples": 2680
+          }
+        }
+      },
+      {
+        "horizon_h": 3,
+        "methods": {
+          "model": {
+            "mae_ugm3": 14.24,
+            "rmse_ugm3": 28.53,
+            "r2_score": 0.831,
+            "bias_ugm3": -8.16,
+            "aqi_category_accuracy": 0.72,
+            "samples": 2664
+          },
+          "model_unblended": {
+            "mae_ugm3": 15.4,
+            "rmse_ugm3": 31.08,
+            "r2_score": 0.7995,
+            "bias_ugm3": -10.74,
+            "aqi_category_accuracy": 0.7031,
+            "samples": 2664
+          },
+          "persistence": {
+            "mae_ugm3": 18.04,
+            "rmse_ugm3": 35.02,
+            "r2_score": 0.7454,
+            "bias_ugm3": -0.44,
+            "aqi_category_accuracy": 0.6768,
+            "samples": 2664
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 26.4,
+            "rmse_ugm3": 47.77,
+            "r2_score": 0.5263,
+            "bias_ugm3": -2.85,
+            "aqi_category_accuracy": 0.5402,
+            "samples": 2664
+          },
+          "climatology": {
+            "mae_ugm3": 29.6,
+            "rmse_ugm3": 50.5,
+            "r2_score": 0.4707,
+            "bias_ugm3": -15.9,
+            "aqi_category_accuracy": 0.5071,
+            "samples": 2664
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 17.09,
+            "rmse_ugm3": 32.34,
+            "r2_score": 0.7829,
+            "bias_ugm3": -3.53,
+            "aqi_category_accuracy": 0.6734,
+            "samples": 2664
+          }
+        }
+      },
+      {
+        "horizon_h": 6,
+        "methods": {
+          "model": {
+            "mae_ugm3": 18.98,
+            "rmse_ugm3": 37.13,
+            "r2_score": 0.7157,
+            "bias_ugm3": -12.19,
+            "aqi_category_accuracy": 0.6523,
+            "samples": 2640
+          },
+          "model_unblended": {
+            "mae_ugm3": 19.29,
+            "rmse_ugm3": 37.74,
+            "r2_score": 0.7062,
+            "bias_ugm3": -13.43,
+            "aqi_category_accuracy": 0.6417,
+            "samples": 2640
+          },
+          "persistence": {
+            "mae_ugm3": 28.48,
+            "rmse_ugm3": 52.29,
+            "r2_score": 0.4361,
+            "bias_ugm3": -1.03,
+            "aqi_category_accuracy": 0.5527,
+            "samples": 2640
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 26.49,
+            "rmse_ugm3": 47.95,
+            "r2_score": 0.5258,
+            "bias_ugm3": -2.96,
+            "aqi_category_accuracy": 0.539,
+            "samples": 2640
+          },
+          "climatology": {
+            "mae_ugm3": 29.79,
+            "rmse_ugm3": 50.72,
+            "r2_score": 0.4695,
+            "bias_ugm3": -16.09,
+            "aqi_category_accuracy": 0.5057,
+            "samples": 2640
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 24.08,
+            "rmse_ugm3": 43.26,
+            "r2_score": 0.6141,
+            "bias_ugm3": -7.81,
+            "aqi_category_accuracy": 0.5955,
+            "samples": 2640
+          }
+        }
+      },
+      {
+        "horizon_h": 12,
+        "methods": {
+          "model": {
+            "mae_ugm3": 23.25,
+            "rmse_ugm3": 41.77,
+            "r2_score": 0.6441,
+            "bias_ugm3": -15.62,
+            "aqi_category_accuracy": 0.5829,
+            "samples": 2592
+          },
+          "model_unblended": {
+            "mae_ugm3": 23.6,
+            "rmse_ugm3": 42.31,
+            "r2_score": 0.6349,
+            "bias_ugm3": -16.33,
+            "aqi_category_accuracy": 0.5818,
+            "samples": 2592
+          },
+          "persistence": {
+            "mae_ugm3": 34.18,
+            "rmse_ugm3": 58.13,
+            "r2_score": 0.3108,
+            "bias_ugm3": -2.13,
+            "aqi_category_accuracy": 0.4896,
+            "samples": 2592
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 26.65,
+            "rmse_ugm3": 48.3,
+            "r2_score": 0.5242,
+            "bias_ugm3": -3.2,
+            "aqi_category_accuracy": 0.5401,
+            "samples": 2592
+          },
+          "climatology": {
+            "mae_ugm3": 30.07,
+            "rmse_ugm3": 51.12,
+            "r2_score": 0.4669,
+            "bias_ugm3": -16.47,
+            "aqi_category_accuracy": 0.5085,
+            "samples": 2592
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 26.6,
+            "rmse_ugm3": 46.06,
+            "r2_score": 0.5673,
+            "bias_ugm3": -10.74,
+            "aqi_category_accuracy": 0.5795,
+            "samples": 2592
+          }
+        }
+      },
+      {
+        "horizon_h": 18,
+        "methods": {
+          "model": {
+            "mae_ugm3": 25.04,
+            "rmse_ugm3": 45.61,
+            "r2_score": 0.5799,
+            "bias_ugm3": -17.46,
+            "aqi_category_accuracy": 0.5849,
+            "samples": 2544
+          },
+          "model_unblended": {
+            "mae_ugm3": 25.31,
+            "rmse_ugm3": 46.07,
+            "r2_score": 0.5713,
+            "bias_ugm3": -18.25,
+            "aqi_category_accuracy": 0.5786,
+            "samples": 2544
+          },
+          "persistence": {
+            "mae_ugm3": 35.81,
+            "rmse_ugm3": 62.34,
+            "r2_score": 0.215,
+            "bias_ugm3": -2.46,
+            "aqi_category_accuracy": 0.4752,
+            "samples": 2544
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 26.57,
+            "rmse_ugm3": 48.29,
+            "r2_score": 0.5291,
+            "bias_ugm3": -3.34,
+            "aqi_category_accuracy": 0.5425,
+            "samples": 2544
+          },
+          "climatology": {
+            "mae_ugm3": 30.32,
+            "rmse_ugm3": 51.45,
+            "r2_score": 0.4654,
+            "bias_ugm3": -16.82,
+            "aqi_category_accuracy": 0.5047,
+            "samples": 2544
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 28.41,
+            "rmse_ugm3": 48.38,
+            "r2_score": 0.5272,
+            "bias_ugm3": -11.8,
+            "aqi_category_accuracy": 0.5566,
+            "samples": 2544
+          }
+        }
+      },
+      {
+        "horizon_h": 24,
+        "methods": {
+          "model": {
+            "mae_ugm3": 23.48,
+            "rmse_ugm3": 40.51,
+            "r2_score": 0.6724,
+            "bias_ugm3": -13.51,
+            "aqi_category_accuracy": 0.599,
+            "samples": 2496
+          },
+          "model_unblended": {
+            "mae_ugm3": 24.79,
+            "rmse_ugm3": 43.69,
+            "r2_score": 0.6189,
+            "bias_ugm3": -17.77,
+            "aqi_category_accuracy": 0.5809,
+            "samples": 2496
+          },
+          "persistence": {
+            "mae_ugm3": 26.28,
+            "rmse_ugm3": 47.74,
+            "r2_score": 0.5449,
+            "bias_ugm3": -3.58,
+            "aqi_category_accuracy": 0.5453,
+            "samples": 2496
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 26.28,
+            "rmse_ugm3": 47.74,
+            "r2_score": 0.5449,
+            "bias_ugm3": -3.58,
+            "aqi_category_accuracy": 0.5453,
+            "samples": 2496
+          },
+          "climatology": {
+            "mae_ugm3": 30.54,
+            "rmse_ugm3": 51.72,
+            "r2_score": 0.466,
+            "bias_ugm3": -17.33,
+            "aqi_category_accuracy": 0.5032,
+            "samples": 2496
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 25.25,
+            "rmse_ugm3": 44.13,
+            "r2_score": 0.6111,
+            "bias_ugm3": -7.02,
+            "aqi_category_accuracy": 0.5817,
+            "samples": 2496
+          }
+        }
+      }
+    ],
+    "by_city": [
+      {
+        "city": "New Delhi",
+        "methods": {
+          "model": {
+            "mae_ugm3": 30.07,
+            "rmse_ugm3": 39.81,
+            "r2_score": 0.4148,
+            "bias_ugm3": -22.49,
+            "aqi_category_accuracy": 0.669,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 30.82,
+            "rmse_ugm3": 40.5,
+            "r2_score": 0.3945,
+            "bias_ugm3": -25.24,
+            "aqi_category_accuracy": 0.6539,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 44.69,
+            "rmse_ugm3": 57.54,
+            "r2_score": -0.2227,
+            "bias_ugm3": -3.99,
+            "aqi_category_accuracy": 0.5278,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 30.17,
+            "rmse_ugm3": 37.58,
+            "r2_score": 0.4786,
+            "bias_ugm3": -7.07,
+            "aqi_category_accuracy": 0.6812,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 54.53,
+            "rmse_ugm3": 67.53,
+            "r2_score": -0.6836,
+            "bias_ugm3": -50.87,
+            "aqi_category_accuracy": 0.3443,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 39.24,
+            "rmse_ugm3": 50.61,
+            "r2_score": 0.0541,
+            "bias_ugm3": -26.08,
+            "aqi_category_accuracy": 0.5783,
+            "samples": 7764
+          }
+        }
+      },
+      {
+        "city": "Lahore",
+        "methods": {
+          "model": {
+            "mae_ugm3": 41.06,
+            "rmse_ugm3": 53.95,
+            "r2_score": 0.4064,
+            "bias_ugm3": -32.9,
+            "aqi_category_accuracy": 0.5242,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 42.74,
+            "rmse_ugm3": 55.53,
+            "r2_score": 0.3711,
+            "bias_ugm3": -36.73,
+            "aqi_category_accuracy": 0.5157,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 54.95,
+            "rmse_ugm3": 72.1,
+            "r2_score": -0.0601,
+            "bias_ugm3": -6.84,
+            "aqi_category_accuracy": 0.4136,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 40.18,
+            "rmse_ugm3": 56.07,
+            "r2_score": 0.3588,
+            "bias_ugm3": -12.66,
+            "aqi_category_accuracy": 0.5176,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 70.11,
+            "rmse_ugm3": 88.47,
+            "r2_score": -0.5963,
+            "bias_ugm3": -63.89,
+            "aqi_category_accuracy": 0.2639,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 49.92,
+            "rmse_ugm3": 65.17,
+            "r2_score": 0.1337,
+            "bias_ugm3": -33.68,
+            "aqi_category_accuracy": 0.4654,
+            "samples": 7764
+          }
+        }
+      },
+      {
+        "city": "Beijing",
+        "methods": {
+          "model": {
+            "mae_ugm3": 59.86,
+            "rmse_ugm3": 85.03,
+            "r2_score": 0.1665,
+            "bias_ugm3": -51.56,
+            "aqi_category_accuracy": 0.3287,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 63.23,
+            "rmse_ugm3": 88.57,
+            "r2_score": 0.0956,
+            "bias_ugm3": -59.71,
+            "aqi_category_accuracy": 0.2916,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 87.3,
+            "rmse_ugm3": 114.12,
+            "r2_score": -0.5015,
+            "bias_ugm3": 0.48,
+            "aqi_category_accuracy": 0.2575,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 87.21,
+            "rmse_ugm3": 111.49,
+            "r2_score": -0.4331,
+            "bias_ugm3": 0.37,
+            "aqi_category_accuracy": 0.2533,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 67.88,
+            "rmse_ugm3": 85.81,
+            "r2_score": 0.1511,
+            "bias_ugm3": -19.92,
+            "aqi_category_accuracy": 0.2278,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 65.99,
+            "rmse_ugm3": 86.08,
+            "r2_score": 0.1457,
+            "bias_ugm3": -9.22,
+            "aqi_category_accuracy": 0.3092,
+            "samples": 7764
+          }
+        }
+      },
+      {
+        "city": "London",
+        "methods": {
+          "model": {
+            "mae_ugm3": 3.7,
+            "rmse_ugm3": 5.42,
+            "r2_score": -0.1607,
+            "bias_ugm3": 2.17,
+            "aqi_category_accuracy": 0.7834,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 4.11,
+            "rmse_ugm3": 5.97,
+            "r2_score": -0.4085,
+            "bias_ugm3": 2.47,
+            "aqi_category_accuracy": 0.7676,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 3.49,
+            "rmse_ugm3": 4.72,
+            "r2_score": 0.1212,
+            "bias_ugm3": -0.01,
+            "aqi_category_accuracy": 0.7533,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 4.35,
+            "rmse_ugm3": 5.59,
+            "r2_score": -0.2325,
+            "bias_ugm3": 0.09,
+            "aqi_category_accuracy": 0.6446,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 4.28,
+            "rmse_ugm3": 5.12,
+            "r2_score": -0.0371,
+            "bias_ugm3": -1.67,
+            "aqi_category_accuracy": 0.6023,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 3.12,
+            "rmse_ugm3": 4.05,
+            "r2_score": 0.3523,
+            "bias_ugm3": -0.81,
+            "aqi_category_accuracy": 0.7626,
+            "samples": 7764
+          }
+        }
+      },
+      {
+        "city": "Los Angeles",
+        "methods": {
+          "model": {
+            "mae_ugm3": 5.69,
+            "rmse_ugm3": 7.72,
+            "r2_score": -0.1839,
+            "bias_ugm3": 2.73,
+            "aqi_category_accuracy": 0.8145,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 6.14,
+            "rmse_ugm3": 8.23,
+            "r2_score": -0.3473,
+            "bias_ugm3": 3.16,
+            "aqi_category_accuracy": 0.7952,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 6.12,
+            "rmse_ugm3": 8.09,
+            "r2_score": -0.3003,
+            "bias_ugm3": -0.24,
+            "aqi_category_accuracy": 0.8105,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 6.66,
+            "rmse_ugm3": 8.63,
+            "r2_score": -0.4812,
+            "bias_ugm3": -0.07,
+            "aqi_category_accuracy": 0.7473,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 5.58,
+            "rmse_ugm3": 6.98,
+            "r2_score": 0.0317,
+            "bias_ugm3": 1.12,
+            "aqi_category_accuracy": 0.8718,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 4.6,
+            "rmse_ugm3": 6.01,
+            "r2_score": 0.2832,
+            "bias_ugm3": 0.4,
+            "aqi_category_accuracy": 0.8758,
+            "samples": 7764
+          }
+        }
+      },
+      {
+        "city": "Krakow",
+        "methods": {
+          "model": {
+            "mae_ugm3": 9.0,
+            "rmse_ugm3": 17.36,
+            "r2_score": 0.6249,
+            "bias_ugm3": -5.21,
+            "aqi_category_accuracy": 0.5981,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 8.68,
+            "rmse_ugm3": 16.83,
+            "r2_score": 0.6474,
+            "bias_ugm3": -5.4,
+            "aqi_category_accuracy": 0.609,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 14.7,
+            "rmse_ugm3": 25.43,
+            "r2_score": 0.1947,
+            "bias_ugm3": -3.89,
+            "aqi_category_accuracy": 0.4326,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 16.3,
+            "rmse_ugm3": 27.65,
+            "r2_score": 0.0479,
+            "bias_ugm3": -5.01,
+            "aqi_category_accuracy": 0.4379,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 17.25,
+            "rmse_ugm3": 26.73,
+            "r2_score": 0.1102,
+            "bias_ugm3": 3.77,
+            "aqi_category_accuracy": 0.366,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 13.67,
+            "rmse_ugm3": 23.51,
+            "r2_score": 0.3114,
+            "bias_ugm3": -0.1,
+            "aqi_category_accuracy": 0.4697,
+            "samples": 7764
+          }
+        }
+      },
+      {
+        "city": "Mexico City",
+        "methods": {
+          "model": {
+            "mae_ugm3": 8.8,
+            "rmse_ugm3": 12.06,
+            "r2_score": 0.2139,
+            "bias_ugm3": 0.13,
+            "aqi_category_accuracy": 0.6458,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 8.81,
+            "rmse_ugm3": 12.05,
+            "r2_score": 0.2153,
+            "bias_ugm3": 0.18,
+            "aqi_category_accuracy": 0.6434,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 11.66,
+            "rmse_ugm3": 15.92,
+            "r2_score": -0.3687,
+            "bias_ugm3": -0.13,
+            "aqi_category_accuracy": 0.5723,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 12.1,
+            "rmse_ugm3": 15.5,
+            "r2_score": -0.2975,
+            "bias_ugm3": -0.07,
+            "aqi_category_accuracy": 0.5259,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 9.85,
+            "rmse_ugm3": 12.82,
+            "r2_score": 0.1119,
+            "bias_ugm3": -2.1,
+            "aqi_category_accuracy": 0.6878,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 8.77,
+            "rmse_ugm3": 12.03,
+            "r2_score": 0.2187,
+            "bias_ugm3": -1.06,
+            "aqi_category_accuracy": 0.6868,
+            "samples": 7764
+          }
+        }
+      },
+      {
+        "city": "Seoul",
+        "methods": {
+          "model": {
+            "mae_ugm3": 9.95,
+            "rmse_ugm3": 13.84,
+            "r2_score": -0.0288,
+            "bias_ugm3": -1.76,
+            "aqi_category_accuracy": 0.6602,
+            "samples": 7764
+          },
+          "model_unblended": {
+            "mae_ugm3": 10.22,
+            "rmse_ugm3": 14.2,
+            "r2_score": -0.0833,
+            "bias_ugm3": -1.98,
+            "aqi_category_accuracy": 0.6463,
+            "samples": 7764
+          },
+          "persistence": {
+            "mae_ugm3": 11.89,
+            "rmse_ugm3": 16.5,
+            "r2_score": -0.4631,
+            "bias_ugm3": -0.44,
+            "aqi_category_accuracy": 0.5805,
+            "samples": 7764
+          },
+          "seasonal_naive": {
+            "mae_ugm3": 15.15,
+            "rmse_ugm3": 19.86,
+            "r2_score": -1.1194,
+            "bias_ugm3": -0.95,
+            "aqi_category_accuracy": 0.5218,
+            "samples": 7764
+          },
+          "climatology": {
+            "mae_ugm3": 11.04,
+            "rmse_ugm3": 13.7,
+            "r2_score": -0.0082,
+            "bias_ugm3": 1.64,
+            "aqi_category_accuracy": 0.6844,
+            "samples": 7764
+          },
+          "persistence_climatology_blend": {
+            "mae_ugm3": 9.89,
+            "rmse_ugm3": 13.18,
+            "r2_score": 0.0666,
+            "bias_ugm3": 0.57,
+            "aqi_category_accuracy": 0.6813,
+            "samples": 7764
+          }
+        }
+      }
+    ],
+    "blend_effect": [
+      {
+        "horizon_h": 1,
+        "blend_weight": 0.25,
+        "unblended_mae_ugm3": 12.7,
+        "blended_mae_ugm3": 6.54,
+        "persistence_mae_ugm3": 7.05
+      },
+      {
+        "horizon_h": 2,
+        "blend_weight": 0.55,
+        "unblended_mae_ugm3": 13.8,
+        "blended_mae_ugm3": 11.19,
+        "persistence_mae_ugm3": 13.04
+      },
+      {
+        "horizon_h": 3,
+        "blend_weight": 0.75,
+        "unblended_mae_ugm3": 15.4,
+        "blended_mae_ugm3": 14.24,
+        "persistence_mae_ugm3": 18.04
+      },
+      {
+        "horizon_h": 4,
+        "blend_weight": 0.85,
+        "unblended_mae_ugm3": 16.71,
+        "blended_mae_ugm3": 16.09,
+        "persistence_mae_ugm3": 22.29
+      },
+      {
+        "horizon_h": 5,
+        "blend_weight": 0.85,
+        "unblended_mae_ugm3": 18.01,
+        "blended_mae_ugm3": 17.66,
+        "persistence_mae_ugm3": 25.83
+      },
+      {
+        "horizon_h": 6,
+        "blend_weight": 0.9,
+        "unblended_mae_ugm3": 19.29,
+        "blended_mae_ugm3": 18.98,
+        "persistence_mae_ugm3": 28.48
+      },
+      {
+        "horizon_h": 7,
+        "blend_weight": 0.9,
+        "unblended_mae_ugm3": 20.23,
+        "blended_mae_ugm3": 19.94,
+        "persistence_mae_ugm3": 30.46
+      },
+      {
+        "horizon_h": 8,
+        "blend_weight": 0.9,
+        "unblended_mae_ugm3": 21.01,
+        "blended_mae_ugm3": 20.66,
+        "persistence_mae_ugm3": 31.72
+      },
+      {
+        "horizon_h": 9,
+        "blend_weight": 0.9,
+        "unblended_mae_ugm3": 21.82,
+        "blended_mae_ugm3": 21.31,
+        "persistence_mae_ugm3": 32.48
+      },
+      {
+        "horizon_h": 10,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 22.63,
+        "blended_mae_ugm3": 22.27,
+        "persistence_mae_ugm3": 33.02
+      },
+      {
+        "horizon_h": 11,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 23.07,
+        "blended_mae_ugm3": 22.71,
+        "persistence_mae_ugm3": 33.63
+      },
+      {
+        "horizon_h": 12,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 23.6,
+        "blended_mae_ugm3": 23.25,
+        "persistence_mae_ugm3": 34.18
+      },
+      {
+        "horizon_h": 13,
+        "blend_weight": 1.0,
+        "unblended_mae_ugm3": 23.49,
+        "blended_mae_ugm3": 23.49,
+        "persistence_mae_ugm3": 34.69
+      },
+      {
+        "horizon_h": 14,
+        "blend_weight": 1.0,
+        "unblended_mae_ugm3": 23.93,
+        "blended_mae_ugm3": 23.93,
+        "persistence_mae_ugm3": 35.36
+      },
+      {
+        "horizon_h": 15,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 24.36,
+        "blended_mae_ugm3": 24.07,
+        "persistence_mae_ugm3": 36.13
+      },
+      {
+        "horizon_h": 16,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 25.09,
+        "blended_mae_ugm3": 24.78,
+        "persistence_mae_ugm3": 36.58
+      },
+      {
+        "horizon_h": 17,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 25.47,
+        "blended_mae_ugm3": 25.17,
+        "persistence_mae_ugm3": 36.46
+      },
+      {
+        "horizon_h": 18,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 25.31,
+        "blended_mae_ugm3": 25.04,
+        "persistence_mae_ugm3": 35.81
+      },
+      {
+        "horizon_h": 19,
+        "blend_weight": 0.95,
+        "unblended_mae_ugm3": 25.3,
+        "blended_mae_ugm3": 25.0,
+        "persistence_mae_ugm3": 34.7
+      },
+      {
+        "horizon_h": 20,
+        "blend_weight": 0.9,
+        "unblended_mae_ugm3": 25.21,
+        "blended_mae_ugm3": 24.75,
+        "persistence_mae_ugm3": 33.11
+      },
+      {
+        "horizon_h": 21,
+        "blend_weight": 0.85,
+        "unblended_mae_ugm3": 25.09,
+        "blended_mae_ugm3": 24.37,
+        "persistence_mae_ugm3": 31.18
+      },
+      {
+        "horizon_h": 22,
+        "blend_weight": 0.8,
+        "unblended_mae_ugm3": 24.9,
+        "blended_mae_ugm3": 23.93,
+        "persistence_mae_ugm3": 29.04
+      },
+      {
+        "horizon_h": 23,
+        "blend_weight": 0.75,
+        "unblended_mae_ugm3": 24.8,
+        "blended_mae_ugm3": 23.56,
+        "persistence_mae_ugm3": 27.07
+      },
+      {
+        "horizon_h": 24,
+        "blend_weight": 0.7,
+        "unblended_mae_ugm3": 24.79,
+        "blended_mae_ugm3": 23.48,
+        "persistence_mae_ugm3": 26.28
+      }
+    ]
+  },
+  "summary": {
+    "methods": [
+      {
+        "key": "model",
+        "label": "Model (blended with persistence, served)",
+        "mae_ugm3": 21.02,
+        "rmse_ugm3": 39.45,
+        "r2_score": 0.6826,
+        "bias_ugm3": -13.61,
+        "aqi_category_accuracy": 0.628
+      },
+      {
+        "key": "model_unblended",
+        "label": "Model before blending",
+        "mae_ugm3": 21.84,
+        "rmse_ugm3": 40.78,
+        "r2_score": 0.6609,
+        "bias_ugm3": -15.41,
+        "aqi_category_accuracy": 0.6153
+      },
+      {
+        "key": "persistence",
+        "label": "Persistence",
+        "mae_ugm3": 29.35,
+        "rmse_ugm3": 53.38,
+        "r2_score": 0.419,
+        "bias_ugm3": -1.88,
+        "aqi_category_accuracy": 0.5435
+      },
+      {
+        "key": "seasonal_naive",
+        "label": "Seasonal naive (24 h earlier)",
+        "mae_ugm3": 26.52,
+        "rmse_ugm3": 48.08,
+        "r2_score": 0.5287,
+        "bias_ugm3": -3.17,
+        "aqi_category_accuracy": 0.5412
+      },
+      {
+        "key": "climatology",
+        "label": "Hourly climatology",
+        "mae_ugm3": 30.06,
+        "rmse_ugm3": 51.1,
+        "r2_score": 0.4675,
+        "bias_ugm3": -16.49,
+        "aqi_category_accuracy": 0.5061
+      },
+      {
+        "key": "persistence_climatology_blend",
+        "label": "Persistence → climatology blend",
+        "mae_ugm3": 24.4,
+        "rmse_ugm3": 43.51,
+        "r2_score": 0.614,
+        "bias_ugm3": -8.75,
+        "aqi_category_accuracy": 0.6037
+      }
+    ],
+    "horizons": [
+      {
+        "horizon_h": 1,
+        "blend_weight": 0.25,
+        "model_mae_ugm3": 6.54,
+        "persistence_mae_ugm3": 7.05,
+        "best_baseline": "Persistence",
+        "best_baseline_mae_ugm3": 7.05,
+        "skill_vs_persistence": 0.0723,
+        "skill_vs_best_baseline": 0.0723
+      },
+      {
+        "horizon_h": 3,
+        "blend_weight": 0.75,
+        "model_mae_ugm3": 14.24,
+        "persistence_mae_ugm3": 18.04,
+        "best_baseline": "Persistence → climatology blend",
+        "best_baseline_mae_ugm3": 17.09,
+        "skill_vs_persistence": 0.2106,
+        "skill_vs_best_baseline": 0.1668
+      },
+      {
+        "horizon_h": 6,
+        "blend_weight": 0.9,
+        "model_mae_ugm3": 18.98,
+        "persistence_mae_ugm3": 28.48,
+        "best_baseline": "Persistence → climatology blend",
+        "best_baseline_mae_ugm3": 24.08,
+        "skill_vs_persistence": 0.3336,
+        "skill_vs_best_baseline": 0.2118
+      },
+      {
+        "horizon_h": 12,
+        "blend_weight": 0.95,
+        "model_mae_ugm3": 23.25,
+        "persistence_mae_ugm3": 34.18,
+        "best_baseline": "Persistence → climatology blend",
+        "best_baseline_mae_ugm3": 26.6,
+        "skill_vs_persistence": 0.3198,
+        "skill_vs_best_baseline": 0.1259
+      },
+      {
+        "horizon_h": 18,
+        "blend_weight": 0.95,
+        "model_mae_ugm3": 25.04,
+        "persistence_mae_ugm3": 35.81,
+        "best_baseline": "Seasonal naive (24 h earlier)",
+        "best_baseline_mae_ugm3": 26.57,
+        "skill_vs_persistence": 0.3008,
+        "skill_vs_best_baseline": 0.0576
+      },
+      {
+        "horizon_h": 24,
+        "blend_weight": 0.7,
+        "model_mae_ugm3": 23.48,
+        "persistence_mae_ugm3": 26.28,
+        "best_baseline": "Persistence → climatology blend",
+        "best_baseline_mae_ugm3": 25.25,
+        "skill_vs_persistence": 0.1065,
+        "skill_vs_best_baseline": 0.0701
+      }
+    ],
+    "best_baseline": "Persistence → climatology blend",
+    "skill_vs_best_baseline": 0.1385,
+    "blend_note": "Served forecast = w_k × gradient boosting + (1 − w_k) × persistence. Each w_k was chosen by least MAE on a 14-day validation window before the test period (grid 0 to 1 in steps of 0.05), never on test data. Weights on the model: 1 h 0.25, 3 h 0.75, 6 h 0.90, 12 h 0.95, 18 h 0.95, 24 h 0.70.",
+    "protocol": "Time-based hold-out: the model is fit on targets before 2026-11-17 and scored once on every origin from 2026-11-17 to 2026-11-30 (last 14 days, all cities, horizons 1-24 h). The per-horizon blend with persistence was chosen on a validation window (2026-11-03 to 2026-11-17) using a model fit only on earlier data; no test-period value is used for training or tuning. Weather at the target hour is the observed reanalysis value (a stand-in for a perfect weather forecast), so scores are optimistic about weather; PM2.5 is CAMS model data, not ground monitors. Without the 3-h PM2.5 trend (as at inference) test MAE is 21.34 µg/m³. The served model is refit on the full period."
+  }
+}

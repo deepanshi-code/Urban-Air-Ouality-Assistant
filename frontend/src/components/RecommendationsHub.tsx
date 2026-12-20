@@ -58,7 +58,7 @@ export const RecommendationsHub: React.FC<RecommendationsHubProps> = ({
         </div>
       </div>
 
-      <ul className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <ul className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
         {filtered.map((item) => {
           const isDone = completed.has(item.id);
           const isOpen = expandedId === item.id;

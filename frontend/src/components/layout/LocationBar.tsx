@@ -1,5 +1,6 @@
 import type { AirQualityData, GenAIStatus } from '../../types/air';
 import { PRESET_CITIES } from '../../constants';
+import { formatLocalTimestamp, toDateTimeAttr } from '../../utils/format';
 
 interface LocationBarProps {
   airData: AirQualityData | null;
@@ -22,7 +23,9 @@ export function LocationBar({ airData, genai, onSelectPreset }: LocationBarProps
               {airData.location.country ? `, ${airData.location.country}` : ''}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="num">Updated {airData.updated_at}</span>
+            <span className="num">
+              Updated <time dateTime={toDateTimeAttr(airData.updated_at)}>{formatLocalTimestamp(airData.updated_at)}</time>
+            </span>
             <span className={`badge ${isLive ? 'bg-aqi-good/10 text-aqi-good' : 'bg-raised text-ink-2'}`}>
               <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-aqi-good' : 'bg-muted'}`} />
               {isLive ? 'Live data' : 'Modelled estimate'}

@@ -1,6 +1,6 @@
 import React from 'react';
-import { AlertTriangle, BrainCircuit, Cpu, Scale, Sigma } from 'lucide-react';
-import type { MLExplainability } from '../types/air';
+import { AlertTriangle, BrainCircuit, Cpu, ListChecks, Scale, Sigma } from 'lucide-react';
+import type { BenchmarkSummary, MLExplainability } from '../types/air';
 import { DataTableDetails } from './DataTableDetails';
 import { Stat } from './ui';
 
@@ -13,6 +13,124 @@ function formatSkill(skill: number): string {
   const pct = Math.round(skill * 1000) / 10;
   return `${pct < 0 ? '−' : ''}${Math.abs(pct)}%`;
 }
+
+/** Share in [0, 1] as a percentage with one decimal, e.g. 0.628 -> "62.8%". */
+function formatShare(share: number): string {
+  return `${(Math.round(share * 1000) / 10).toFixed(1)}%`;
+}
+
+/** Signed µg/m³ with a true minus sign, e.g. -13.61 -> "−13.6", 2.1 -> "+2.1". */
+function formatBias(bias: number): string {
+  const rounded = Math.round(bias * 10) / 10;
+  if (rounded === 0) return '0.0';
+  return `${rounded < 0 ? '−' : '+'}${Math.abs(rounded).toFixed(1)}`;
+}
+
+const cellClass = 'px-3 py-1.5';
+const headClass = `${cellClass} font-semibold`;
+
+const BenchmarkTables: React.FC<{ benchmark: BenchmarkSummary; testSamples: number }> = ({ benchmark, testSamples }) => (
+  <section className="card p-5 sm:p-6 space-y-5" aria-labelledby="benchmark-heading">
+    <div className="flex items-center gap-2">
+      <ListChecks className="w-4 h-4 text-muted" aria-hidden="true" />
+      <h3 id="benchmark-heading" className="text-[15px] font-semibold text-ink tracking-tight">
+        Benchmark against simple baselines
+      </h3>
+    </div>
+    <p className="text-sm text-muted max-w-3xl">
+      Every method forecasts the same <span className="num">{testSamples.toLocaleString()}</span> held-out hours. Lower
+      error is better. AQI category accuracy is the share of forecasts that land in the observed US-EPA band, which is
+      what people act on. Best baseline overall: {benchmark.best_baseline} (model skill{' '}
+      <span className="num">{formatSkill(benchmark.skill_vs_best_baseline)}</span>).
+    </p>
+
+    <div className="overflow-x-auto rounded-lg border border-line">
+      <table className="w-full text-left text-xs num">
+        <caption className="sr-only">Model and baselines on the test window</caption>
+        <thead className="bg-raised text-muted">
+          <tr>
+            <th scope="col" className={headClass}>
+              Method
+            </th>
+            <th scope="col" className={`${headClass} text-right`}>
+              MAE (µg/m³)
+            </th>
+            <th scope="col" className={`${headClass} text-right`}>
+              Bias (µg/m³)
+            </th>
+            <th scope="col" className={`${headClass} text-right`}>
+              Correct AQI category
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {benchmark.methods.map((m) => {
+            const served = m.key === 'model';
+            return (
+              <tr key={m.key} className={`border-t border-line ${served ? 'bg-raised/60' : ''}`}>
+                <th scope="row" className={`${cellClass} ${served ? 'font-semibold text-ink' : 'font-medium text-ink-2'}`}>
+                  {m.label}
+                </th>
+                <td className={`${cellClass} text-right`}>{m.mae_ugm3.toFixed(2)}</td>
+                <td className={`${cellClass} text-right`}>{formatBias(m.bias_ugm3)}</td>
+                <td className={`${cellClass} text-right`}>{formatShare(m.aqi_category_accuracy)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+
+    <div>
+      <h4 className="text-sm font-medium text-ink mb-3">Skill by forecast horizon</h4>
+      <div className="overflow-x-auto rounded-lg border border-line">
+        <table className="w-full text-left text-xs num">
+          <caption className="sr-only">Model skill by forecast horizon</caption>
+          <thead className="bg-raised text-muted">
+            <tr>
+              <th scope="col" className={headClass}>
+                Horizon
+              </th>
+              <th scope="col" className={`${headClass} text-right`}>
+                Weight on model
+              </th>
+              <th scope="col" className={`${headClass} text-right`}>
+                Model MAE
+              </th>
+              <th scope="col" className={`${headClass} text-right`}>
+                Skill vs persistence
+              </th>
+              <th scope="col" className={headClass}>
+                Best baseline
+              </th>
+              <th scope="col" className={`${headClass} text-right`}>
+                Skill vs best baseline
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {benchmark.horizons.map((h) => (
+              <tr key={h.horizon_h} className="border-t border-line">
+                <th scope="row" className={`${cellClass} font-medium text-ink-2`}>
+                  {h.horizon_h} h
+                </th>
+                <td className={`${cellClass} text-right`}>{h.blend_weight.toFixed(2)}</td>
+                <td className={`${cellClass} text-right`}>{h.model_mae_ugm3.toFixed(2)}</td>
+                <td className={`${cellClass} text-right`}>{formatSkill(h.skill_vs_persistence)}</td>
+                <td className={`${cellClass} text-ink-2`}>
+                  {h.best_baseline} (<span className="num">{h.best_baseline_mae_ugm3.toFixed(2)}</span>)
+                </td>
+                <td className={`${cellClass} text-right`}>{formatSkill(h.skill_vs_best_baseline)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <p className="text-xs text-muted leading-relaxed max-w-3xl">{benchmark.blend_note}</p>
+  </section>
+);
 
 function provenanceText(explain: MLExplainability): string {
   const { training_data: data } = explain;
@@ -164,6 +282,8 @@ export const ModelLab: React.FC<ModelLabProps> = ({ explain }) => {
 
         <p className="text-xs text-muted leading-relaxed max-w-3xl">{explain.evaluation}</p>
       </section>
+
+      {explain.benchmark && <BenchmarkTables benchmark={explain.benchmark} testSamples={explain.test_samples} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-7 card p-5 sm:p-6 space-y-5" aria-labelledby="feature-importance-heading">

@@ -4,46 +4,83 @@ Winter Smog & Indoor Air Quality Machine Learning Engine.
 Provides:
 1. A scikit-learn HistGradientBoostingRegressor that forecasts PM2.5 1-24 h ahead. It is
    trained on *real* hourly history for the preset cities (Open-Meteo: CAMS PM2.5 plus
-   reanalysis weather, committed in ``backend/data/training``) and evaluated against a
-   persistence baseline on a strictly later, held-out time period.
+   reanalysis weather, committed in ``backend/data/training``) and evaluated against
+   persistence, seasonal-naive and climatology baselines on a strictly later, held-out period.
 2. A discrete-time Indoor Air Quality (IAQ) mass-balance differential simulator
    evaluating building infiltration, cooking spikes, window schedules, and filtration.
 3. Model explainability telemetry (hold-out metrics, baseline comparison, skill, per-horizon
    error, permutation feature importances, and data provenance).
 
-Modelling assumptions (documented for the Model Lab):
+Modelling assumptions (documented for the Model Lab and ``docs/BENCHMARK.md``):
 
 * Target: PM2.5 at t+k (k = 1..24 h). The regressor learns ``log(PM2.5_{t+k} / PM2.5_t)`` so it
   is a learned correction to persistence that works across clean and polluted cities.
-* Features at the origin t: the current PM2.5 reading and its change over the previous 3 h.
-* Features at the target hour t+k: temperature, humidity, wind, a derived inversion index,
-  the diurnal emission factor and hour-of-day sin/cos. Weather at t+k is treated as *known*
-  because a weather forecast exists at inference time; in training we use the observed
-  (reanalysis) value, so the evaluation assumes a perfect weather forecast and is optimistic
-  about that part. At inference we only have the current reading, so future weather is
-  extrapolated with simple diurnal adjustments (see ``predict_24h_trajectory``).
-* Local hour uses each city's fixed UTC offset from ``cities.json`` (daylight saving is ignored).
+* The served forecast blends that prediction with persistence per horizon:
+  ``w_k * model + (1 - w_k) * PM2.5_t``. The weights are chosen by least MAE on a validation window
+  *before* the test window, because the raw model over-reacts at short lead times.
+* Features: see ``backend/ai/forecast_data.py``. Weather at t+k is treated as *known* (a weather
+  forecast exists at inference time); in training the observed reanalysis value stands in, so the
+  evaluation is optimistic about weather. At inference only the current reading is passed in, so
+  future weather is extrapolated with simple diurnal adjustments (see ``predict_24h_trajectory``).
 """
 
 from __future__ import annotations
 
-import csv
-import gzip
 import json
 import logging
 import math
-from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
-import numpy.typing as npt
 from sklearn.ensemble import HistGradientBoostingRegressor
 from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
 
+from backend.ai.forecast_data import (
+    CITIES_PATH,
+    DATA_DIR,
+    DIURNAL_TABLE,
+    FEATURE_NAMES,
+    HORIZONS,
+    MANIFEST_PATH,
+    N_FEATURES,
+    TEST_DAYS,
+    TRAINING_DATA_PATH,
+    VALIDATION_DAYS,
+    CitySeries,
+    FloatArray,
+    HourlyDataset,
+    SplitPlan,
+    SupervisedSamples,
+    build_feature_matrix,
+    build_supervised_samples,
+    hour_to_date,
+    hourly_climatology,
+    inversion_index,
+    load_hourly_dataset,
+    series_from_rows,
+    time_split,
+    time_split_cutoff,
+)
+from backend.ai.forecast_eval import (
+    BENCHMARK_HORIZONS,
+    BLEND_GRID,
+    MODEL,
+    MODEL_UNBLENDED,
+    PERSISTENCE,
+    apply_blend,
+    baseline_forecasts,
+    benchmark_report,
+    blend_effect,
+    fit_blend_weights,
+    regression_metrics,
+    skill_score,
+    summarise,
+)
 from backend.models import (
+    BenchmarkSummary,
     ErrorMetrics,
     FeatureImportance,
     Forecast,
@@ -55,43 +92,53 @@ from backend.models import (
     TrainingDataInfo,
 )
 
+__all__ = [
+    "ALGORITHM_LABEL",
+    "CITIES_PATH",
+    "DATA_SOURCE_REAL",
+    "DATA_SOURCE_SYNTHETIC",
+    "EVALUATION_PATH",
+    "FEATURE_NAMES",
+    "MANIFEST_PATH",
+    "REPORTED_HORIZONS",
+    "TRAINING_DATA_PATH",
+    "BenchmarkRun",
+    "CitySeries",
+    "HourlyDataset",
+    "ModelMetrics",
+    "SupervisedSamples",
+    "WinterSmogMLModel",
+    "build_supervised_samples",
+    "evaluation_fingerprint",
+    "generate_synthetic_samples",
+    "load_evaluation",
+    "load_hourly_dataset",
+    "ml_engine",
+    "pm25_to_us_aqi",
+    "regression_metrics",
+    "save_evaluation",
+    "series_from_rows",
+    "skill_score",
+    "time_split",
+    "time_split_cutoff",
+]
+
 logger = logging.getLogger(__name__)
 
-FloatArray = npt.NDArray[np.float64]
-
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-TRAINING_DATA_PATH = DATA_DIR / "training" / "hourly.csv.gz"
 # Hold-out evaluation computed offline by scripts/evaluate_model.py, reused at startup when its
-# fingerprint (data, algorithm, seed) matches, so the server only fits the inference model.
+# fingerprint (data, algorithm, protocol, seed) matches, so the server only fits the inference model.
 EVALUATION_PATH = DATA_DIR / "training" / "evaluation.json"
-MANIFEST_PATH = DATA_DIR / "training" / "manifest.json"
-CITIES_PATH = DATA_DIR / "cities.json"
 
 DATA_SOURCE_REAL = "open-meteo-historical"
 DATA_SOURCE_SYNTHETIC = "synthetic"
 
-HORIZONS = tuple(range(1, 25))
-REPORTED_HORIZONS = (1, 6, 12, 24)
-TEST_DAYS = 14
+REPORTED_HORIZONS = BENCHMARK_HORIZONS
 TRAIN_ORIGIN_STRIDE = 4  # every 4th origin hour keeps startup training to a few seconds
 TREND_DROPOUT = 0.25  # share of training rows whose 3-h trend is hidden (it is unknown at inference)
 PM_FLOOR = 1.0  # µg/m³ floor before taking logs
 PERMUTATION_ROWS = 8_000
 TRAINING_THREADS = 4  # capping OpenMP threads avoids oversubscription slowdowns on busy laptops
-
-FEATURE_NAMES = [
-    "Current PM2.5 (µg/m³)",
-    "PM2.5 change over previous 3 h",
-    "Temperature at target hour (°C)",
-    "Relative humidity at target hour (%)",
-    "Wind speed at target hour (km/h)",
-    "Thermal inversion index",
-    "Diurnal traffic & heating factor",
-    "Hour sin component",
-    "Hour cos component",
-    "Forecast horizon (h)",
-]
-N_FEATURES = len(FEATURE_NAMES)
+NO_BLEND = [1.0] * len(HORIZONS)  # weight 1 on the model at every horizon
 
 
 def pm25_to_us_aqi(pm25: float) -> int:
@@ -112,231 +159,6 @@ def pm25_to_us_aqi(pm25: float) -> int:
     return 500
 
 
-def _diurnal_emission_factor(hour: int) -> float:
-    """Model bimodal urban traffic + winter evening residential heating emissions."""
-    morning_rush = math.exp(-((hour - 8.5) ** 2) / 5.0) * 0.42
-    evening_rush_heating = math.exp(-((hour - 20.0) ** 2) / 9.0) * 0.65
-    afternoon_dip = -math.exp(-((hour - 14.5) ** 2) / 6.0) * 0.25
-    return max(0.25, 0.72 + morning_rush + evening_rush_heating + afternoon_dip)
-
-
-_DIURNAL_TABLE = np.array([_diurnal_emission_factor(h) for h in range(24)])
-
-
-def inversion_index(temperature_c: FloatArray | float, wind_kmh: FloatArray | float) -> FloatArray:
-    """Thermal-inversion proxy in [0, 1]: cold air and calm wind trap pollution near the ground."""
-    cold = np.clip((18.0 - np.asarray(temperature_c, dtype=np.float64)) / 18.0, 0.0, 1.0)
-    calm = np.clip((14.0 - np.asarray(wind_kmh, dtype=np.float64)) / 12.0, 0.0, 1.0)
-    return np.asarray(np.minimum(1.0, 0.52 * cold + 0.48 * calm), dtype=np.float64)
-
-
-def build_feature_matrix(
-    pm25_t: FloatArray,
-    trend_3h: FloatArray,
-    temp_c: FloatArray,
-    rh_pct: FloatArray,
-    wind_kmh: FloatArray,
-    local_hour: npt.NDArray[np.int64],
-    horizon: FloatArray,
-) -> FloatArray:
-    """Assemble the model's feature matrix (columns in ``FEATURE_NAMES`` order)."""
-    hours = np.mod(local_hour, 24)
-    angle = 2.0 * np.pi * hours / 24.0
-    return np.column_stack(
-        [
-            pm25_t,
-            trend_3h,
-            temp_c,
-            rh_pct,
-            wind_kmh,
-            inversion_index(temp_c, wind_kmh),
-            _DIURNAL_TABLE[hours],
-            np.sin(angle),
-            np.cos(angle),
-            horizon,
-        ]
-    ).astype(np.float64)
-
-
-# --------------------------------------------------------------------------- data
-
-
-@dataclass
-class CitySeries:
-    """One city's hourly observations on a gap-aware grid (NaN where an hour is missing)."""
-
-    name: str
-    utc_offset_hours: float
-    start_hour: int  # first grid hour, as hours since the Unix epoch (UTC)
-    pm25: FloatArray
-    temp_c: FloatArray
-    rh_pct: FloatArray
-    wind_kmh: FloatArray
-
-
-@dataclass
-class HourlyDataset:
-    """Real hourly training data loaded from the committed CSV."""
-
-    series: list[CitySeries]
-    rows: int
-    first_hour: int
-    last_hour: int
-
-    @property
-    def cities(self) -> list[str]:
-        """City names in file order."""
-        return [s.name for s in self.series]
-
-
-def _epoch_hour(timestamp: str) -> int:
-    dt = datetime.fromisoformat(timestamp).replace(tzinfo=UTC)
-    return int(dt.timestamp() // 3600)
-
-
-def _hour_to_date(hour: int) -> str:
-    return datetime.fromtimestamp(hour * 3600, tz=UTC).date().isoformat()
-
-
-def series_from_rows(rows: Sequence[dict[str, str]], utc_offsets: dict[str, float]) -> HourlyDataset:
-    """Build per-city hourly grids from CSV-like rows (``city,time_utc,pm25,temp_c,rh_pct,wind_kmh``)."""
-    by_city: dict[str, list[tuple[int, float, float, float, float]]] = {}
-    for row in rows:
-        values = (float(row["pm25"]), float(row["temp_c"]), float(row["rh_pct"]), float(row["wind_kmh"]))
-        if not all(math.isfinite(v) for v in values):
-            continue
-        by_city.setdefault(row["city"], []).append((_epoch_hour(row["time_utc"]), *values))
-    if not by_city:
-        raise ValueError("training data contains no usable rows")
-
-    series: list[CitySeries] = []
-    for name, records in by_city.items():
-        records.sort()
-        start = records[0][0]
-        length = records[-1][0] - start + 1
-        grid = np.full((4, length), np.nan)
-        for hour, pm, temp, rh, wind in records:
-            grid[:, hour - start] = (pm, temp, rh, wind)
-        series.append(CitySeries(name, utc_offsets.get(name, 0.0), start, grid[0], grid[1], grid[2], grid[3]))
-    return HourlyDataset(
-        series=series,
-        rows=sum(len(r) for r in by_city.values()),
-        first_hour=min(s.start_hour for s in series),
-        last_hour=max(s.start_hour + len(s.pm25) - 1 for s in series),
-    )
-
-
-def load_hourly_dataset(path: Path = TRAINING_DATA_PATH, cities_path: Path = CITIES_PATH) -> HourlyDataset:
-    """Read the committed gzip CSV; raises ``OSError``/``ValueError``/``KeyError`` if it is unusable."""
-    offsets = {c["name"]: float(c["utc_offset_hours"]) for c in json.loads(cities_path.read_text(encoding="utf-8"))}
-    with gzip.open(path, mode="rt", encoding="utf-8", newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    return series_from_rows(rows, offsets)
-
-
-@dataclass
-class SupervisedSamples:
-    """(origin, horizon) samples: features X, target PM2.5 and bookkeeping columns."""
-
-    X: FloatArray
-    y: FloatArray  # PM2.5 at the target hour t+k
-    pm25_t: FloatArray  # PM2.5 at the origin (the persistence forecast)
-    origin_hour: npt.NDArray[np.int64]
-    target_hour: npt.NDArray[np.int64]
-    horizon: npt.NDArray[np.int64]
-
-    def subset(self, mask: npt.NDArray[np.bool_]) -> SupervisedSamples:
-        """Rows selected by a boolean mask."""
-        return SupervisedSamples(
-            self.X[mask], self.y[mask], self.pm25_t[mask], self.origin_hour[mask], self.target_hour[mask], self.horizon[mask]
-        )
-
-    def __len__(self) -> int:
-        return len(self.y)
-
-
-def build_supervised_samples(
-    dataset: HourlyDataset,
-    horizons: Sequence[int] = HORIZONS,
-    origin_stride: int = 1,
-) -> SupervisedSamples:
-    """
-    Turn hourly series into (origin t, horizon k) samples.
-
-    Only the PM2.5 reading at t and its 3-h change (t-3 -> t) come from the observation history;
-    weather/time features are taken at t+k (assumed known from a weather forecast). A sample
-    is kept only if PM2.5 at t and every value at t+k exist; a missing t-3 gives a NaN trend.
-    """
-    parts: list[
-        tuple[FloatArray, FloatArray, FloatArray, npt.NDArray[np.int64], npt.NDArray[np.int64], npt.NDArray[np.int64]]
-    ] = []
-    for s in dataset.series:
-        n = len(s.pm25)
-        for k in horizons:
-            origins = np.arange(0, n - k, origin_stride, dtype=np.int64)
-            targets = origins + k
-            prev = origins - 3
-            trend = np.full(len(origins), np.nan)
-            has_prev = prev >= 0
-            trend[has_prev] = s.pm25[origins[has_prev]] - s.pm25[prev[has_prev]]
-            valid = (
-                np.isfinite(s.pm25[origins])
-                & np.isfinite(s.pm25[targets])
-                & np.isfinite(s.temp_c[targets])
-                & np.isfinite(s.rh_pct[targets])
-                & np.isfinite(s.wind_kmh[targets])
-            )
-            o, t, tr = origins[valid], targets[valid], trend[valid]
-            target_abs = t + s.start_hour
-            local_hour = np.floor(np.mod(target_abs + s.utc_offset_hours, 24)).astype(np.int64)
-            X = build_feature_matrix(
-                s.pm25[o], tr, s.temp_c[t], s.rh_pct[t], s.wind_kmh[t], local_hour, np.full(len(o), float(k))
-            )
-            parts.append((X, s.pm25[t], s.pm25[o], o + s.start_hour, target_abs, np.full(len(o), k, dtype=np.int64)))
-    if not parts:
-        raise ValueError("no supervised samples could be built")
-    return SupervisedSamples(
-        X=np.vstack([p[0] for p in parts]),
-        y=np.concatenate([p[1] for p in parts]),
-        pm25_t=np.concatenate([p[2] for p in parts]),
-        origin_hour=np.concatenate([p[3] for p in parts]),
-        target_hour=np.concatenate([p[4] for p in parts]),
-        horizon=np.concatenate([p[5] for p in parts]),
-    )
-
-
-def time_split_cutoff(last_hour: int, test_days: int = TEST_DAYS) -> int:
-    """First hour (epoch hours, UTC) of the held-out test period: the last ``test_days`` days."""
-    return last_hour - test_days * 24 + 1
-
-
-def time_split(samples: SupervisedSamples, cutoff_hour: int) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
-    """
-    Leakage-free split: test = origins inside the test period; train = samples whose *target*
-    (and therefore origin) lies strictly before it, so no test-period value is ever learned.
-    """
-    test = samples.origin_hour >= cutoff_hour
-    train = samples.target_hour < cutoff_hour
-    return train, test
-
-
-def regression_metrics(y_true: FloatArray, y_pred: FloatArray) -> ErrorMetrics:
-    """MAE, RMSE and R² (R² = 1 - SSE/SST around the test-set mean)."""
-    err = y_true - y_pred
-    sst = float(np.sum((y_true - y_true.mean()) ** 2))
-    r2 = 1.0 - float(np.sum(err**2)) / sst if sst > 0 else 0.0
-    return {
-        "mae_ugm3": round(float(np.mean(np.abs(err))), 2),
-        "rmse_ugm3": round(float(np.sqrt(np.mean(err**2))), 2),
-        "r2_score": round(r2, 4),
-    }
-
-
-def skill_score(mae_model: float, mae_reference: float) -> float:
-    """MAE skill relative to a reference forecast: 1 is perfect, 0 is no better, < 0 is worse."""
-    return round(1.0 - mae_model / mae_reference, 4) if mae_reference > 0 else 0.0
-
-
 def generate_synthetic_samples(n_samples: int, seed: int) -> SupervisedSamples:
     """
     Fallback-only dataset drawn from the hand-written dispersion formula.
@@ -353,14 +175,14 @@ def generate_synthetic_samples(n_samples: int, seed: int) -> SupervisedSamples:
     trend = pm25_t * rng.normal(0.0, 0.08, size=n_samples)  # uninformative in the formula; an all-NaN column cannot be binned
     X = build_feature_matrix(pm25_t, trend, temp, humidity, wind, hours, horizon.astype(np.float64))
 
-    diurnal = _DIURNAL_TABLE[hours]
+    diurnal = DIURNAL_TABLE[hours]
     dispersion = 1.0 / (0.45 + 0.085 * wind)
     inversion_trap = 1.0 + 0.58 * inversion_index(temp, wind) * np.where((hours >= 19) | (hours <= 8), 1.25, 0.55)
     hygroscopic = 1.0 + 0.22 * np.maximum(0.0, (humidity - 55.0) / 40.0)
     noise = rng.normal(0.0, 6.5, size=n_samples)
     y = np.clip(pm25_t * (0.48 + 0.52 * diurnal) * dispersion * inversion_trap * hygroscopic + noise, 4.0, 480.0)
     idx = np.arange(n_samples, dtype=np.int64)
-    return SupervisedSamples(X, y, pm25_t, idx, idx, horizon)
+    return SupervisedSamples(X, y, pm25_t, idx, idx, horizon, np.zeros(n_samples, dtype=np.int64), hours, pm25_t.copy())
 
 
 # --------------------------------------------------------------------------- model
@@ -368,7 +190,7 @@ def generate_synthetic_samples(n_samples: int, seed: int) -> SupervisedSamples:
 
 @dataclass
 class ModelMetrics:
-    """Hold-out evaluation of the forecaster and of the persistence baseline."""
+    """Hold-out evaluation of the served (blended) forecaster and of the persistence baseline."""
 
     algorithm: str
     data_source: str
@@ -383,7 +205,23 @@ class ModelMetrics:
     mae_by_horizon: list[HorizonError]
     evaluation: str
     training_data: TrainingDataInfo
+    blend_weights: list[float]  # weight on the model at horizon k is blend_weights[k - 1]
+    benchmark: BenchmarkSummary | None
     extras: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class BenchmarkRun:
+    """Everything one train/validation/test run produced (``scripts/benchmark_model.py`` writes it out)."""
+
+    plan: SplitPlan
+    report: dict[str, Any]  # overall / by_horizon / by_city scores of every method, blend_effect (1-24 h)
+    blend_weights: list[float]
+    climatology_weights: list[float]
+    validation_samples: int
+    training_samples: int
+    test_samples: int
+    metrics: ModelMetrics
 
 
 def _new_regressor(seed: int) -> HistGradientBoostingRegressor:
@@ -399,17 +237,27 @@ def _new_regressor(seed: int) -> HistGradientBoostingRegressor:
     )
 
 
-ALGORITHM_LABEL = "HistGradientBoostingRegressor (150 iterations, 31 leaves) on log(PM2.5[t+k] / PM2.5[t])"
+ALGORITHM_LABEL = (
+    "HistGradientBoostingRegressor (150 iterations, 31 leaves) on log(PM2.5[t+k] / PM2.5[t]), "
+    "blended with persistence per horizon"
+)
+PROTOCOL = {
+    "test_days": TEST_DAYS,
+    "validation_days": VALIDATION_DAYS,
+    "train_origin_stride": TRAIN_ORIGIN_STRIDE,
+    "blend_grid": [float(w) for w in BLEND_GRID],
+}
 
 
 def evaluation_fingerprint(dataset: HourlyDataset, seed: int) -> dict[str, Any]:
-    """Identity of an evaluation: which data, algorithm and seed produced it."""
+    """Identity of an evaluation: which data, algorithm, protocol and seed produced it."""
     return {
         "rows": dataset.rows,
         "first_hour": dataset.first_hour,
         "last_hour": dataset.last_hour,
         "cities": dataset.cities,
         "algorithm": ALGORITHM_LABEL,
+        "protocol": PROTOCOL,
         "seed": seed,
     }
 
@@ -427,10 +275,27 @@ def load_evaluation(dataset: HourlyDataset, seed: int, path: Path = EVALUATION_P
         if payload.get("fingerprint") != evaluation_fingerprint(dataset, seed):
             logger.info("Saved model evaluation is stale; re-evaluating at startup")
             return None
-        return ModelMetrics(**cast(dict[str, Any], payload["metrics"]))
+        metrics = ModelMetrics(**cast(dict[str, Any], payload["metrics"]))
+        if len(metrics.blend_weights) != len(HORIZONS):
+            raise ValueError("blend weights do not cover every horizon")
+        return metrics
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.info("No usable saved model evaluation (%s); evaluating at startup", type(exc).__name__)
         return None
+
+
+def _evaluation_text(plan: SplitPlan, dataset: HourlyDataset, mae_no_trend: float) -> str:
+    validation_start, test_start = hour_to_date(plan.validation_start), hour_to_date(plan.test_start)
+    end_date = hour_to_date(dataset.last_hour)
+    return (
+        f"Time-based hold-out: the model is fit on targets before {test_start} and scored once on every origin "
+        f"from {test_start} to {end_date} (last {TEST_DAYS} days, all cities, horizons 1-24 h). The per-horizon blend "
+        f"with persistence was chosen on a validation window ({validation_start} to {test_start}) using a model fit "
+        "only on earlier data; no test-period value is used for training or tuning. Weather at the target hour is the "
+        "observed reanalysis value (a stand-in for a perfect weather forecast), so scores are optimistic about "
+        "weather; PM2.5 is CAMS model data, not ground monitors. Without the 3-h PM2.5 trend (as at inference) test "
+        f"MAE is {mae_no_trend} µg/m³. The served model is refit on the full period."
+    )
 
 
 class WinterSmogMLModel:
@@ -456,6 +321,11 @@ class WinterSmogMLModel:
             else:
                 self.metrics = self._train_on_synthetic(seed)
 
+    @property
+    def blend_weights(self) -> list[float]:
+        """Weight on the gradient-boosting prediction at horizon k (index k - 1); the rest is persistence."""
+        return self.metrics.blend_weights
+
     # ---- training helpers -------------------------------------------------
 
     def _with_trend_dropout(self, X: FloatArray) -> FloatArray:
@@ -468,6 +338,11 @@ class WinterSmogMLModel:
     @staticmethod
     def _log_ratio(samples: SupervisedSamples) -> FloatArray:
         return np.log(np.maximum(samples.y, PM_FLOOR) / np.maximum(samples.pm25_t, PM_FLOOR))
+
+    def _fit(self, samples: SupervisedSamples) -> HistGradientBoostingRegressor:
+        model = _new_regressor(self.seed)
+        model.fit(self._with_trend_dropout(samples.X), self._log_ratio(samples))
+        return model
 
     def _predict_pm25(self, model: HistGradientBoostingRegressor, X: FloatArray) -> FloatArray:
         log_ratio = np.asarray(model.predict(X), dtype=np.float64)
@@ -496,63 +371,82 @@ class WinterSmogMLModel:
             for name, share in sorted(zip(FEATURE_NAMES, shares, strict=True), key=lambda item: item[1], reverse=True)
         ]
 
-    def _evaluate(
-        self, model: HistGradientBoostingRegressor, test: SupervisedSamples
-    ) -> tuple[ErrorMetrics, ErrorMetrics, list[HorizonError], FloatArray]:
-        preds = self._predict_pm25(model, test.X)
-        model_metrics = regression_metrics(test.y, preds)
-        baseline = regression_metrics(test.y, test.pm25_t)
-        by_horizon: list[HorizonError] = []
+    @staticmethod
+    def _by_horizon(test: SupervisedSamples, preds: FloatArray) -> list[HorizonError]:
+        rows: list[HorizonError] = []
         for k in REPORTED_HORIZONS:
             mask = test.horizon == k
             if mask.any():
-                by_horizon.append(
+                rows.append(
                     {
                         "horizon_h": k,
                         "model_mae_ugm3": round(float(np.mean(np.abs(test.y[mask] - preds[mask]))), 2),
                         "persistence_mae_ugm3": round(float(np.mean(np.abs(test.y[mask] - test.pm25_t[mask]))), 2),
                     }
                 )
-        return model_metrics, baseline, by_horizon, preds
+        return rows
 
     def _train_on_real(self, dataset: HourlyDataset, evaluation_path: Path | None) -> ModelMetrics:
         """Reuse a matching saved evaluation (or compute one), then fit the served model on all data."""
         metrics = load_evaluation(dataset, self.seed, evaluation_path) if evaluation_path is not None else None
         if metrics is None:
-            metrics = self.evaluate_real(dataset)
-        train_all = build_supervised_samples(dataset, origin_stride=TRAIN_ORIGIN_STRIDE)
-        self.model.fit(self._with_trend_dropout(train_all.X), self._log_ratio(train_all))
+            metrics = self.run_benchmark(dataset).metrics
+        self.model = self._fit(build_supervised_samples(dataset, origin_stride=TRAIN_ORIGIN_STRIDE))
         return metrics
 
     def evaluate_real(self, dataset: HourlyDataset) -> ModelMetrics:
-        """Fit on the earlier period only and score once on the later hold-out period (no leakage)."""
-        cutoff = time_split_cutoff(dataset.last_hour)
-        train_all = build_supervised_samples(dataset, origin_stride=TRAIN_ORIGIN_STRIDE)
-        test_all = build_supervised_samples(dataset, origin_stride=1)
-        train_mask, _ = time_split(train_all, cutoff)
-        _, test_mask = time_split(test_all, cutoff)
-        train, test = train_all.subset(train_mask), test_all.subset(test_mask)
+        """Hold-out evaluation of the served (blended) forecaster; see ``run_benchmark``."""
+        return self.run_benchmark(dataset).metrics
 
-        # 1) Evaluation model: earlier period only, scored once on the later period.
-        eval_model = _new_regressor(self.seed)
-        eval_model.fit(self._with_trend_dropout(train.X), self._log_ratio(train))
-        model_metrics, baseline, by_horizon, _ = self._evaluate(eval_model, test)
-        importances = self._permutation_importances(eval_model, test)
+    def run_benchmark(self, dataset: HourlyDataset) -> BenchmarkRun:
+        """
+        Strict train / validation / test protocol (no test data in any decision).
+
+        1. Fit on targets before the validation window; on validation origins pick the per-horizon blend
+           weights (model vs persistence, and persistence vs climatology for the blend baseline).
+        2. Refit on every target before the test window; score the blended model and all baselines once
+           on the test window.
+        """
+        with threadpool_limits(limits=TRAINING_THREADS):
+            return self._run_benchmark(dataset)
+
+    def _run_benchmark(self, dataset: HourlyDataset) -> BenchmarkRun:
+        plan = SplitPlan.for_dataset(dataset)
+        train_all = build_supervised_samples(dataset, origin_stride=TRAIN_ORIGIN_STRIDE)
+        eval_all = build_supervised_samples(dataset, origin_stride=1)
+
+        # 1) Validation: choose blend weights with a model that never saw the validation or test period.
+        validation = eval_all.subset(plan.validation(eval_all))
+        val_model = self._fit(train_all.subset(plan.train_for_validation(train_all)))
+        val_raw = self._predict_pm25(val_model, validation.X)
+        blend_weights = fit_blend_weights(validation.y, val_raw, validation.pm25_t, validation.horizon)
+        val_climatology = hourly_climatology(dataset, plan.validation_start)
+        clim_val = val_climatology[validation.city, validation.local_hour]
+        climatology_weights = fit_blend_weights(validation.y, validation.pm25_t, clim_val, validation.horizon)
+
+        # 2) Test: refit on train + validation, score everything once on the test window.
+        train = train_all.subset(plan.train_for_test(train_all))
+        test = eval_all.subset(plan.test(eval_all))
+        test_model = self._fit(train)
+        raw = self._predict_pm25(test_model, test.X)
+        blended = apply_blend(raw, test.pm25_t, test.horizon, blend_weights)
+        forecasts = {
+            MODEL: blended,
+            MODEL_UNBLENDED: raw,
+            **baseline_forecasts(test, hourly_climatology(dataset, plan.test_start), climatology_weights),
+        }
+        report = benchmark_report(test, forecasts, dataset.cities)
+        report["blend_effect"] = blend_effect(test, raw, blended, blend_weights)
+
         X_no_trend = test.X.copy()
         X_no_trend[:, 1] = np.nan
-        mae_no_trend = round(float(np.mean(np.abs(test.y - self._predict_pm25(eval_model, X_no_trend)))), 2)
+        no_trend = apply_blend(self._predict_pm25(test_model, X_no_trend), test.pm25_t, test.horizon, blend_weights)
+        mae_no_trend = round(float(np.mean(np.abs(test.y - no_trend))), 2)
 
-        start_date, end_date = _hour_to_date(dataset.first_hour), _hour_to_date(dataset.last_hour)
-        test_start = _hour_to_date(cutoff)
-        evaluation = (
-            f"Time-based hold-out: trained on origins with targets before {test_start}, tested on every origin "
-            f"from {test_start} to {end_date} (last {TEST_DAYS} days, all cities, horizons 1-24 h). No test-period "
-            "value is used in training. Weather at the target hour is the observed reanalysis value (a stand-in for "
-            "a perfect weather forecast), so scores are optimistic about weather; PM2.5 is CAMS model data, not "
-            f"ground monitors. Without the 3-h PM2.5 trend (as at inference) test MAE is {mae_no_trend} µg/m³. "
-            "The served model is refit on the full period."
-        )
-        return ModelMetrics(
+        model_metrics = regression_metrics(test.y, blended)
+        baseline = regression_metrics(test.y, test.pm25_t)
+        summary = summarise(report, blend_weights, _evaluation_text(plan, dataset, mae_no_trend))
+        metrics = ModelMetrics(
             algorithm=ALGORITHM_LABEL,
             data_source=DATA_SOURCE_REAL,
             r2_score=model_metrics["r2_score"],
@@ -560,18 +454,34 @@ class WinterSmogMLModel:
             rmse_ugm3=model_metrics["rmse_ugm3"],
             training_samples=len(train),
             test_samples=len(test),
-            feature_importances=importances,
+            feature_importances=self._permutation_importances(test_model, test),
             baseline=baseline,
             skill_vs_persistence=skill_score(model_metrics["mae_ugm3"], baseline["mae_ugm3"]),
-            mae_by_horizon=by_horizon,
-            evaluation=evaluation,
+            mae_by_horizon=self._by_horizon(test, blended),
+            evaluation=summary["protocol"],
             training_data={
                 "cities": dataset.cities,
-                "date_range": {"start": start_date, "end": end_date},
+                "date_range": {"start": hour_to_date(dataset.first_hour), "end": hour_to_date(dataset.last_hour)},
                 "hours": dataset.last_hour - dataset.first_hour + 1,
                 "rows": dataset.rows,
             },
-            extras={"mae_without_trend_ugm3": mae_no_trend},
+            blend_weights=blend_weights,
+            benchmark=summary,
+            extras={
+                "mae_without_trend_ugm3": mae_no_trend,
+                "mae_unblended_ugm3": report["overall"][MODEL_UNBLENDED]["mae_ugm3"],
+                "persistence_mae_ugm3": report["overall"][PERSISTENCE]["mae_ugm3"],
+            },
+        )
+        return BenchmarkRun(
+            plan=plan,
+            report=report,
+            blend_weights=blend_weights,
+            climatology_weights=climatology_weights,
+            validation_samples=len(validation),
+            training_samples=len(train),
+            test_samples=len(test),
+            metrics=metrics,
         )
 
     def _train_on_synthetic(self, seed: int) -> ModelMetrics:
@@ -580,7 +490,9 @@ class WinterSmogMLModel:
         test_mask = rng.random(len(samples)) < 0.2
         train, test = samples.subset(~test_mask), samples.subset(test_mask)
         self.model.fit(train.X, self._log_ratio(train))
-        model_metrics, baseline, by_horizon, _ = self._evaluate(self.model, test)
+        preds = self._predict_pm25(self.model, test.X)
+        model_metrics = regression_metrics(test.y, preds)
+        baseline = regression_metrics(test.y, test.pm25_t)
         return ModelMetrics(
             algorithm=ALGORITHM_LABEL,
             data_source=DATA_SOURCE_SYNTHETIC,
@@ -592,13 +504,15 @@ class WinterSmogMLModel:
             feature_importances=self._permutation_importances(self.model, test),
             baseline=baseline,
             skill_vs_persistence=skill_score(model_metrics["mae_ugm3"], baseline["mae_ugm3"]),
-            mae_by_horizon=by_horizon,
+            mae_by_horizon=self._by_horizon(test, preds),
             evaluation=(
                 "Fallback mode: the real training file was unavailable, so the model was fit to samples generated "
                 "from its own dispersion formula with a random 80/20 split. These scores only measure fit to that "
-                "formula, not real-world accuracy."
+                "formula, not real-world accuracy. No persistence blend is applied."
             ),
             training_data={"cities": [], "date_range": None, "hours": 0, "rows": 0},
+            blend_weights=list(NO_BLEND),
+            benchmark=None,
         )
 
     # ---- inference --------------------------------------------------------
@@ -650,7 +564,10 @@ class WinterSmogMLModel:
             np.array([m[1] for m in future], dtype=np.int64),
             np.array([float(m[0]) for m in future]),
         )
-        ml_preds = np.concatenate([[pm_input], self._predict_pm25(self.model, X_pred)])
+        # Same per-horizon persistence blend as in the hold-out evaluation (weights from the validation window).
+        horizons = np.array([m[0] for m in future], dtype=np.int64)
+        blended = apply_blend(self._predict_pm25(self.model, X_pred), np.full(n_future, pm_input), horizons, self.blend_weights)
+        ml_preds = np.concatenate([[pm_input], blended])
 
         # Anchor step 0 smoothly to observed current_pm25 and blend live forecast if available
         anchor_ratio = current_pm25 / max(1.0, float(ml_preds[0]))
@@ -847,8 +764,9 @@ class WinterSmogMLModel:
             "feature_importances": m.feature_importances,
             "equations": {
                 "dispersion": (
-                    "PM2.5(t+k) = PM2.5(t) * exp( f_GBM[ PM2.5(t), ΔPM2.5(3h), T, RH, Wind, Inversion, Diurnal, "
-                    "sin/cos hour at t+k, k ] );  Inversion = min(1, 0.52*clip((18-T)/18) + 0.48*clip((14-Wind)/12))"
+                    "PM2.5(t+k) = w_k * PM2.5(t) * exp( f_GBM[ PM2.5(t), ΔPM2.5(3h), T, RH, Wind, Inversion, Diurnal, "
+                    "sin/cos hour at t+k, k ] ) + (1 - w_k) * PM2.5(t);  "
+                    "Inversion = min(1, 0.52*clip((18-T)/18) + 0.48*clip((14-Wind)/12))"
                 ),
                 "indoor_ode": "dC_in/dt = p * ACH * C_out(t) + S_indoor / V - (ACH + k_dep + CADR / V) * C_in(t)",
             },
@@ -857,6 +775,7 @@ class WinterSmogMLModel:
             "baseline": m.baseline,
             "skill_vs_persistence": m.skill_vs_persistence,
             "mae_by_horizon": m.mae_by_horizon,
+            "benchmark": m.benchmark,
         }
 
 

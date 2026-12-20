@@ -181,3 +181,26 @@
     display: none;
   }
 }
+
+/*
+ * Touch screens: every control is at least 40 px tall (WCAG 2.5.8 asks for 24 px; 40 px is a
+ * comfortable thumb target). min-height wins over the compact h-7 / h-8 sizes used on desktop,
+ * and this block sits after the utilities so it also beats min-h-[2rem] on segment buttons.
+ */
+@media (pointer: coarse) {
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .chip,
+  .input,
+  .segment,
+  input[type='range'],
+  footer a {
+    min-height: 2.5rem;
+  }
+  .btn-icon {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+}

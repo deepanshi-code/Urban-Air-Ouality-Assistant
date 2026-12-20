@@ -186,6 +186,21 @@ export const mlFixture: MLExplainability = {
     { horizon_h: 1, model_mae_ugm3: 5.1, persistence_mae_ugm3: 3.2 },
     { horizon_h: 24, model_mae_ugm3: 9.4, persistence_mae_ugm3: 12.6 },
   ],
+  benchmark: {
+    methods: [
+      { key: 'model', label: 'Model (blended with persistence, served)', mae_ugm3: 8.2, rmse_ugm3: 11.4, r2_score: 0.91, bias_ugm3: -1.36, aqi_category_accuracy: 0.628 },
+      { key: 'persistence', label: 'Persistence', mae_ugm3: 11.0, rmse_ugm3: 15.0, r2_score: 0.42, bias_ugm3: 0.04, aqi_category_accuracy: 0.5435 },
+      { key: 'seasonal_naive', label: 'Seasonal naive (24 h earlier)', mae_ugm3: 10.5, rmse_ugm3: 14.0, r2_score: 0.5, bias_ugm3: 2.5, aqi_category_accuracy: 0.541 },
+    ],
+    horizons: [
+      { horizon_h: 1, blend_weight: 0.25, model_mae_ugm3: 3.0, persistence_mae_ugm3: 3.2, best_baseline: 'Persistence', best_baseline_mae_ugm3: 3.2, skill_vs_persistence: 0.0625, skill_vs_best_baseline: 0.0625 },
+      { horizon_h: 24, blend_weight: 0.7, model_mae_ugm3: 9.4, persistence_mae_ugm3: 12.6, best_baseline: 'Seasonal naive (24 h earlier)', best_baseline_mae_ugm3: 9.0, skill_vs_persistence: 0.254, skill_vs_best_baseline: -0.0444 },
+    ],
+    best_baseline: 'Seasonal naive (24 h earlier)',
+    skill_vs_best_baseline: 0.219,
+    blend_note: 'Served forecast = w_k × gradient boosting + (1 − w_k) × persistence.',
+    protocol: 'Train, validation, then a single test window.',
+  },
 };
 
 export const healthFixture: HealthStatus = {

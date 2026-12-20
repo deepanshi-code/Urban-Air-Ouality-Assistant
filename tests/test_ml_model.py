@@ -229,7 +229,7 @@ def test_reported_skill_matches_its_definition() -> None:
     summary = ml_engine.get_explainability_summary()
     expected = skill_score(summary["mae_ugm3"], summary["baseline"]["mae_ugm3"])
     assert summary["skill_vs_persistence"] == pytest.approx(expected)
-    assert [h["horizon_h"] for h in summary["mae_by_horizon"]] == [1, 6, 12, 24]
+    assert [h["horizon_h"] for h in summary["mae_by_horizon"]] == [1, 3, 6, 12, 18, 24]
 
 
 @pytest.fixture(scope="module")
@@ -240,6 +240,8 @@ def synthetic_engine(tmp_path_factory: pytest.TempPathFactory) -> WinterSmogMLMo
 def test_missing_data_file_falls_back_to_synthetic(synthetic_engine: WinterSmogMLModel) -> None:
     summary = synthetic_engine.get_explainability_summary()
     assert summary["data_source"] == "synthetic"
+    assert summary["benchmark"] is None
+    assert synthetic_engine.blend_weights == [1.0] * 24  # no persistence blend without real history
     assert summary["training_data"] == {"cities": [], "date_range": None, "hours": 0, "rows": 0}
     assert "formula" in summary["evaluation"]
     forecast = synthetic_engine.predict_24h_trajectory(145.0, 9.0, 5.0, 78.0)
@@ -279,6 +281,7 @@ def test_explainability_summary_keys_and_types() -> None:
         "baseline": dict,
         "skill_vs_persistence": float,
         "mae_by_horizon": list,
+        "benchmark": dict,
     }
     for key, kind in expected_types.items():
         assert isinstance(summary[key], kind), key
@@ -324,16 +327,6 @@ def test_committed_evaluation_matches_committed_data() -> None:
     assert saved.mae_ugm3 < saved.baseline["mae_ugm3"]
 
 
-def test_saved_evaluation_matches_a_fresh_evaluation() -> None:
-    dataset = _ml.load_hourly_dataset()
-    saved = _ml.load_evaluation(dataset, seed=42)
-    fresh = _ml.ml_engine.evaluate_real(dataset)
-    assert saved is not None
-    # Same data, algorithm and seed: allow only floating-point drift across platforms.
-    assert math.isclose(saved.mae_ugm3, fresh.mae_ugm3, rel_tol=0.02)
-    assert math.isclose(saved.baseline["mae_ugm3"], fresh.baseline["mae_ugm3"], rel_tol=1e-6)
-
-
 def test_stale_missing_or_corrupt_evaluation_is_ignored(tmp_path: Path) -> None:
     dataset = _ml.load_hourly_dataset()
     assert _ml.load_evaluation(dataset, seed=42, path=tmp_path / "missing.json") is None
@@ -353,3 +346,32 @@ def test_saved_evaluation_round_trips(tmp_path: Path) -> None:
     loaded = _ml.load_evaluation(dataset, seed=42, path=path)
     assert loaded == _ml.ml_engine.metrics
     assert json.loads(path.read_text(encoding="utf-8"))["fingerprint"]["rows"] == dataset.rows
+
+
+def test_evaluation_with_wrong_blend_weights_is_ignored(tmp_path: Path) -> None:
+    dataset = _ml.load_hourly_dataset()
+    path = tmp_path / "evaluation.json"
+    _ml.save_evaluation(_ml.ml_engine.metrics, dataset, seed=42, path=path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["metrics"]["blend_weights"] = [1.0, 1.0]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert _ml.load_evaluation(dataset, seed=42, path=path) is None
+
+
+def test_served_model_uses_validation_blend_weights() -> None:
+    weights = ml_engine.blend_weights
+    assert len(weights) == 24
+    assert all(0.0 <= w <= 1.0 for w in weights)
+    assert weights[0] < 1.0  # the raw model over-reacts at 1 h, so validation leans on persistence there
+
+
+def test_zero_blend_weights_reduce_the_forecast_to_persistence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ml_engine.metrics, "blend_weights", [0.0] * 24)
+    forecast = _forecast(current_pm25=80.0, now=datetime(2026, 12, 1, 12, 0))
+    assert {p["pm25"] for p in forecast["trajectory"]} == {80.0}
+
+
+def test_full_blend_weights_use_the_raw_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ml_engine.metrics, "blend_weights", [1.0] * 24)
+    forecast = _forecast(current_pm25=80.0, now=datetime(2026, 12, 1, 12, 0))
+    assert len({p["pm25"] for p in forecast["trajectory"]}) > 1

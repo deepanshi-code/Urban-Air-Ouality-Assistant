@@ -235,6 +235,42 @@ export interface HorizonError {
   persistence_mae_ugm3: number;
 }
 
+/** Test-window scores of the model or one baseline (see docs/BENCHMARK.md). */
+export interface BenchmarkMethod {
+  key: string;
+  label: string;
+  mae_ugm3: number;
+  rmse_ugm3: number;
+  r2_score: number;
+  /** Mean of forecast − observed (µg/m³); negative means under-forecasting. */
+  bias_ugm3: number;
+  /** Share (0–1) of forecasts in the observed US-EPA AQI category. */
+  aqi_category_accuracy: number;
+}
+
+/** Model skill at one lead time against persistence and the best baseline at that lead time. */
+export interface BenchmarkHorizon {
+  horizon_h: number;
+  /** Weight on the gradient-boosting model; the rest is persistence. */
+  blend_weight: number;
+  model_mae_ugm3: number;
+  persistence_mae_ugm3: number;
+  best_baseline: string;
+  best_baseline_mae_ugm3: number;
+  skill_vs_persistence: number;
+  skill_vs_best_baseline: number;
+}
+
+/** Compact benchmark from the model card; null in synthetic fallback mode. */
+export interface BenchmarkSummary {
+  methods: BenchmarkMethod[];
+  horizons: BenchmarkHorizon[];
+  best_baseline: string;
+  skill_vs_best_baseline: number;
+  blend_note: string;
+  protocol: string;
+}
+
 /** Where the forecaster's training data came from. */
 export interface TrainingDataInfo {
   cities: string[];
@@ -268,6 +304,7 @@ export interface MLExplainability {
   /** 1 − MAE_model / MAE_persistence. */
   skill_vs_persistence: number;
   mae_by_horizon: HorizonError[];
+  benchmark: BenchmarkSummary | null;
 }
 
 export interface CitySearchResult {
@@ -318,4 +355,59 @@ export interface CompareResponse {
   cities: CityComparison[];
   cleanest: string;
   most_polluted: string;
+}
+
+/** Allow-listed activity ids accepted by `POST /api/plan`. */
+export type PlanActivityId = 'school_run' | 'exercise' | 'errands' | 'ventilate' | 'cooking';
+
+/** One activity in a plan request; `window` is an optional preferred clock window [start, end) in whole hours (end < start wraps midnight). */
+export interface PlanActivityRequest {
+  id: PlanActivityId;
+  enabled?: boolean;
+  window?: [number, number];
+}
+
+export interface PlannedActivity {
+  id: PlanActivityId;
+  label: string;
+  start: string;
+  end: string;
+  day: 'today' | 'tomorrow';
+  duration_min: number;
+  forecast_aqi: number;
+  forecast_pm25: number;
+  aqi_category: string;
+  dose_ug: number;
+  worst_time: string;
+  worst_dose_ug: number;
+  dose_saved_pct: number;
+  overlaps: boolean;
+  tip: string;
+}
+
+export interface PlanTimelineHour {
+  hour: number;
+  time_label: string;
+  aqi: number;
+  aqi_category: string;
+  activity_ids: PlanActivityId[];
+}
+
+export interface PlanAssumption {
+  label: string;
+  value: string;
+  status: 'Sourced' | 'Modelled' | 'Assumption';
+}
+
+/** `POST /api/plan` response: activities are in chronological order. */
+export interface DayPlan {
+  city: string;
+  data_source: string;
+  sensitive_household: boolean;
+  activities: PlannedActivity[];
+  total_dose_ug: number;
+  total_worst_dose_ug: number;
+  total_dose_saved_pct: number;
+  timeline: PlanTimelineHour[];
+  assumptions: PlanAssumption[];
 }

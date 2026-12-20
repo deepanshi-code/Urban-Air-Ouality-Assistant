@@ -1,5 +1,7 @@
 import React from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { AQI_BANDS, AQI_BG, aqiLevel, aqiScalePosition } from '../utils/aqi';
+import { formatNumber } from '../utils/format';
 
 interface CardProps extends Omit<React.HTMLAttributes<HTMLElement>, 'title'> {
   as?: 'section' | 'div' | 'article' | 'li';
@@ -50,7 +52,7 @@ interface StatProps {
   icon?: React.ReactNode;
 }
 
-/** Label/value pair for metric rows. Render inside a <dl>. */
+/** Label/value pair for metric rows. Render inside a <dl>. Numeric values get thousands separators. */
 export function Stat({ label, value, unit, hint, icon }: StatProps) {
   return (
     <div className="min-w-0">
@@ -59,7 +61,9 @@ export function Stat({ label, value, unit, hint, icon }: StatProps) {
         {label}
       </dt>
       <dd className="mt-1 flex items-baseline gap-1 text-ink">
-        <span className="num text-lg font-semibold tracking-tight">{value}</span>
+        <span className="num text-lg font-semibold tracking-tight">
+          {typeof value === 'number' ? formatNumber(value) : value}
+        </span>
         {unit && <span className="text-xs text-muted">{unit}</span>}
       </dd>
       {hint && <dd className="text-xs text-muted mt-0.5">{hint}</dd>}
@@ -100,4 +104,28 @@ export function AqiScale({ aqi }: { aqi: number }) {
 
 export function Skeleton({ className = '' }: { className?: string }) {
   return <div aria-hidden="true" className={`rounded-card bg-raised animate-pulse ${className}`} />;
+}
+
+interface EmptyStateProps {
+  icon: LucideIcon;
+  /** One line telling the user what will appear here and how to get it. */
+  message: React.ReactNode;
+  /** Optional next step, e.g. a button that opens the tab where the data comes from. */
+  action?: React.ReactNode;
+  className?: string;
+}
+
+/** Placeholder for a list or panel with nothing to show yet: icon, one-line guidance and an optional action. */
+export function EmptyState({ icon: Icon, message, action, className = '' }: EmptyStateProps) {
+  return (
+    <div
+      className={`flex flex-col items-center gap-3 rounded-lg border border-dashed border-line px-4 py-6 text-center ${className}`}
+    >
+      <span aria-hidden="true" className="w-9 h-9 rounded-lg bg-raised text-muted flex items-center justify-center">
+        <Icon className="w-4 h-4" />
+      </span>
+      <p className="text-sm text-muted max-w-sm">{message}</p>
+      {action}
+    </div>
+  );
 }

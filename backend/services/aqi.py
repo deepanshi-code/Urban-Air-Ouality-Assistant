@@ -48,7 +48,7 @@ def get_aqi_metadata(aqi: int) -> AqiMetadata:
         }
     if aqi <= 300:
         return {
-            "category": "Very Poor",
+            "category": "Very Unhealthy",
             "tone": "crimson",
             "hex": "#DC2626",
             "summary": "Severe urban smog episode. Avoid outdoor exertion, run HEPA/DIY filtration continuously, and eliminate indoor smoke sources.",

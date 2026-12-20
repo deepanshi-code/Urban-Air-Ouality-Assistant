@@ -22,14 +22,23 @@ export function AssistantChat({ airData, profile, genai, language, onLanguageCha
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Cancel any in-flight request when the tab unmounts.
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  // Keep the welcome message's top in view on mount. After the user sends, follow the question and
+  // the typing indicator; when a reply lands, scroll to where it starts so long answers read top-down.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el || messages.length <= 1) return;
+    const last = logRef.current?.lastElementChild;
+    if (!loading && last && messages[messages.length - 1].role === 'assistant') {
+      el.scrollTop += last.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages, loading]);
 
   const handleSend = async (promptText?: string) => {
@@ -76,16 +85,6 @@ export function AssistantChat({ airData, profile, genai, language, onLanguageCha
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <ChatContextPanel
-        airData={airData}
-        profile={profile}
-        genai={genai}
-        language={language}
-        onLanguageChange={onLanguageChange}
-        busy={loading}
-        onPrompt={send}
-      />
-
       <section
         className="lg:col-span-8 card flex flex-col h-[70vh] min-h-[480px] lg:h-[620px] overflow-hidden"
         aria-label="Chat with the air quality assistant"
@@ -94,6 +93,7 @@ export function AssistantChat({ airData, profile, genai, language, onLanguageCha
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
         <div ref={scrollRef} tabIndex={0} className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-6 motion-safe:scroll-smooth">
           <div
+            ref={logRef}
             role="log"
             aria-live="polite"
             aria-relevant="additions"
@@ -127,6 +127,16 @@ export function AssistantChat({ airData, profile, genai, language, onLanguageCha
           placeholder={`Ask about ${airData.location.name}'s smog, indoor hacks, or safe routines...`}
         />
       </section>
+
+      <ChatContextPanel
+        airData={airData}
+        profile={profile}
+        genai={genai}
+        language={language}
+        onLanguageChange={onLanguageChange}
+        busy={loading}
+        onPrompt={send}
+      />
     </div>
   );
 }

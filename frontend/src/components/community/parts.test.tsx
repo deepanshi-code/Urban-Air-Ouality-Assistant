@@ -38,6 +38,13 @@ describe('ReportFeed', () => {
     expect(screen.getByText('3 active reports')).toBeInTheDocument();
   });
 
+  it('shows report times as a readable local date with a machine-readable datetime', () => {
+    render(<ReportFeed city="New Delhi" reports={[{ ...base, created_at: '2026-12-20 15:24' }]} onUpvote={vi.fn()} />);
+    const time = screen.getByText('20 Dec, 15:24');
+    expect(time.tagName).toBe('TIME');
+    expect(time).toHaveAttribute('datetime', '2026-12-20T15:24');
+  });
+
   it('shows an empty state for a city without reports', () => {
     render(<ReportFeed city="Seoul" reports={[]} onUpvote={vi.fn()} />);
     expect(screen.getByText(/no reports yet for seoul/i)).toBeInTheDocument();
@@ -94,5 +101,47 @@ describe('ImpactTracker', () => {
   it('prompts to log actions when there are none', () => {
     render(<ImpactTracker tracker={trackerFixture} />);
     expect(screen.getByText(/check off actions/i)).toBeInTheDocument();
+    // Without a navigation callback the empty state offers no dead-end button.
+    expect(screen.queryByRole('button', { name: 'Browse routines' })).toBeNull();
+  });
+
+  it('offers a shortcut to the routines tab from the empty state', async () => {
+    const onOpenRoutines = vi.fn();
+    render(<ImpactTracker tracker={trackerFixture} onOpenRoutines={onOpenRoutines} />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Browse routines' }));
+    expect(onOpenRoutines).toHaveBeenCalledOnce();
+  });
+
+  it('says there is no streak yet instead of "0-day streak"', () => {
+    render(<ImpactTracker tracker={{ ...trackerFixture, streak_days: 0 }} />);
+    expect(screen.getByText('No streak yet', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(/0-day streak/)).toBeNull();
+  });
+
+  it('formats the log time and large totals', () => {
+    render(
+      <ImpactTracker
+        tracker={{
+          ...trackerFixture,
+          total_pm25_avoided_ugm3: 12500,
+          recent_logs: [
+            {
+              id: 7,
+              action_id: 'mask',
+              title: 'N95 outdoors',
+              category: 'Low-Emission Daily Routine',
+              city: 'Lahore',
+              pm25_saved_ugm3: 1200,
+              co2_saved_kg: 0,
+              completed_date: '2026-12-01',
+              created_at: '09:05',
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText('12,500')).toBeInTheDocument();
+    expect(screen.getByText('Lahore · 1 Dec, 09:05')).toBeInTheDocument();
+    expect(screen.getByText('−1,200 µg/m³')).toBeInTheDocument();
   });
 });

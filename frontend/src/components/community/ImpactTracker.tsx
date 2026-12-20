@@ -1,11 +1,19 @@
 import { useId } from 'react';
-import { CheckCircle2, Flame } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Flame } from 'lucide-react';
 import type { TrackerState } from '../../types/air';
-import { Stat } from '../ui';
+import { formatLocalTimestamp, formatNumber } from '../../utils/format';
+import { EmptyState, Stat } from '../ui';
+
+interface ImpactTrackerProps {
+  tracker: TrackerState;
+  /** Opens the routines tab, where actions are checked off. The empty state shows a button when given. */
+  onOpenRoutines?: () => void;
+}
 
 /** Running totals of the household's completed clean-air actions. */
-export function ImpactTracker({ tracker }: { tracker: TrackerState }) {
+export function ImpactTracker({ tracker, onOpenRoutines }: ImpactTrackerProps) {
   const id = useId();
+  const streak = tracker.streak_days > 0 ? `${tracker.streak_days}-day streak` : 'No streak yet';
   return (
     <section className="card p-5 sm:p-6" aria-labelledby={`${id}-ledger`}>
       <div className="flex items-start justify-between gap-3">
@@ -16,7 +24,7 @@ export function ImpactTracker({ tracker }: { tracker: TrackerState }) {
           <p className="text-sm text-muted mt-0.5">Saved in this browser across sessions</p>
         </div>
         <span className="badge bg-raised text-ink-2 num shrink-0">
-          <Flame className="w-3 h-3 text-muted" aria-hidden="true" /> {tracker.streak_days}-day streak
+          <Flame className="w-3 h-3 text-muted" aria-hidden="true" /> {streak}
         </span>
       </div>
 
@@ -29,9 +37,18 @@ export function ImpactTracker({ tracker }: { tracker: TrackerState }) {
       <div className="mt-5 pt-5 border-t border-line">
         <h4 className="eyebrow mb-1">Recent actions</h4>
         {tracker.recent_logs.length === 0 ? (
-          <p className="mt-2 rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-            Check off actions in Overview or Routines to start logging your impact.
-          </p>
+          <EmptyState
+            icon={ClipboardList}
+            className="mt-2"
+            message="Check off actions in Overview or Routines to start logging your impact."
+            action={
+              onOpenRoutines && (
+                <button type="button" onClick={onOpenRoutines} className="btn-secondary">
+                  Browse routines
+                </button>
+              )
+            }
+          />
         ) : (
           <ul className="max-h-60 overflow-y-auto pr-1 divide-y divide-line">
             {tracker.recent_logs.map((log) => (
@@ -41,11 +58,11 @@ export function ImpactTracker({ tracker }: { tracker: TrackerState }) {
                   <div className="min-w-0">
                     <div className="text-sm font-medium text-ink truncate">{log.title}</div>
                     <div className="text-xs text-muted num truncate">
-                      {log.city} · {log.completed_date} {log.created_at}
+                      {log.city} · {formatLocalTimestamp(`${log.completed_date} ${log.created_at}`)}
                     </div>
                   </div>
                 </div>
-                <span className="num text-xs font-medium text-ink-2 shrink-0">−{log.pm25_saved_ugm3} µg/m³</span>
+                <span className="num text-xs font-medium text-ink-2 shrink-0">−{formatNumber(log.pm25_saved_ugm3)} µg/m³</span>
               </li>
             ))}
           </ul>

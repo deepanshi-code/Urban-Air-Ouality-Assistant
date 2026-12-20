@@ -8,10 +8,12 @@ import type {
   CommunityReport,
   CompareResponse,
   DailyBriefing,
+  DayPlan,
   HealthStatus,
   HouseholdProfile,
   LocationPayload,
   MLExplainability,
+  PlanActivityRequest,
   RecommendationsResponse,
   TrackerState,
   WhatIfChoices,
@@ -197,6 +199,11 @@ export const api = {
     payload: { location: LocationPayload; profile: HouseholdProfile; language: AnswerLanguage },
     signal?: AbortSignal,
   ) => jsonRequest<DailyBriefing>('/api/briefing', { method: 'POST', body: payload, signal }),
+
+  getPlan: (
+    payload: { location: LocationPayload; profile: HouseholdProfile; activities: ReadonlyArray<PlanActivityRequest> },
+    signal?: AbortSignal,
+  ) => jsonRequest<DayPlan>('/api/plan', { method: 'POST', body: payload, signal }),
 
   compareCities: (cities: ReadonlyArray<string> = [], signal?: AbortSignal) => {
     const names = cities.map((c) => c.trim()).filter(Boolean);

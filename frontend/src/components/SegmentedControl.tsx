@@ -103,7 +103,7 @@ export function SegmentedControl<T extends string>({
               lang={opt.lang}
               onClick={() => onChange(opt.value)}
               onKeyDown={(e) => handleKeyDown(e, index)}
-              className={`min-h-[2rem] px-1.5 py-1.5 rounded-md text-xs font-medium leading-tight transition-colors motion-reduce:transition-none ${
+              className={`segment min-h-[2rem] px-1.5 py-1.5 rounded-md text-xs font-medium leading-tight transition-colors motion-reduce:transition-none ${
                 checked ? 'bg-surface shadow-card text-ink' : 'text-muted hover:text-ink'
               }`}
             >

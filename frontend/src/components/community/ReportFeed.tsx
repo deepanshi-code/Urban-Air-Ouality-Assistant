@@ -1,9 +1,11 @@
 import { useId, useState } from 'react';
-import { MapPin, ThumbsUp } from 'lucide-react';
+import { MapPin, MessageSquarePlus, ThumbsUp } from 'lucide-react';
 import type { CommunityReport } from '../../types/air';
 import { describeError } from '../../utils/api';
 import { AQI_SOFT } from '../../utils/aqi';
+import { formatLocalTimestamp, toDateTimeAttr } from '../../utils/format';
 import { ErrorAlert } from '../ErrorAlert';
+import { EmptyState } from '../ui';
 
 interface ReportFeedProps {
   city: string;
@@ -49,9 +51,11 @@ export function ReportFeed({ city, reports, onUpvote }: ReportFeedProps) {
       {error && <ErrorAlert message={error} className="mt-4" />}
 
       {reports.length === 0 ? (
-        <p className="mt-4 rounded-lg border border-dashed border-line px-4 py-8 text-center text-sm text-muted">
-          No reports yet for {city}. Share the first one using the form.
-        </p>
+        <EmptyState
+          icon={MessageSquarePlus}
+          className="mt-4"
+          message={`No reports yet for ${city}. Share the first one using the form.`}
+        />
       ) : (
         <ul className="mt-2 divide-y divide-line">
           {reports.map((rep) => (
@@ -68,7 +72,9 @@ export function ReportFeed({ city, reports, onUpvote }: ReportFeedProps) {
                     </span>
                   </span>
                 </div>
-                <span className="num text-xs text-muted">{rep.created_at}</span>
+                <time dateTime={toDateTimeAttr(rep.created_at)} className="num text-xs text-muted">
+                  {formatLocalTimestamp(rep.created_at)}
+                </time>
               </div>
 
               <p className="text-sm text-ink-2 leading-relaxed break-words">{rep.description}</p>
@@ -79,7 +85,7 @@ export function ReportFeed({ city, reports, onUpvote }: ReportFeedProps) {
                   type="button"
                   onClick={() => void handleUpvote(rep.id)}
                   aria-label={`Helpful (${rep.upvotes}): upvote report from ${rep.neighborhood}`}
-                  className="btn-secondary h-7 px-2.5 text-xs shrink-0"
+                  className="btn-secondary h-8 px-2.5 text-xs shrink-0"
                 >
                   <ThumbsUp className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
                   Helpful <span className="num">({rep.upvotes})</span>

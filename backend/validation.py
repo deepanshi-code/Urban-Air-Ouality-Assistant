@@ -21,8 +21,18 @@ from typing import Any, cast
 from starlette.requests import Request
 
 from backend.errors import ApiError
-from backend.models import ChatRole, ChatTurn, HouseholdProfile, Language, ReportInput, TrackerAction, WhatIfChoices
+from backend.models import (
+    ChatRole,
+    ChatTurn,
+    HouseholdProfile,
+    Language,
+    PlanActivityRequest,
+    ReportInput,
+    TrackerAction,
+    WhatIfChoices,
+)
 from backend.services.moderation import moderate_report
+from backend.services.planner import ACTIVITY_IDS
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -238,6 +248,60 @@ def parse_report_id(value: Any) -> int:
     if report_id is None:
         raise ApiError(422, "missing_field", "'report_id' is required.")
     return int(report_id)
+
+
+MAX_PLAN_ACTIVITIES = 8
+
+
+def _parse_plan_window(value: Any, field: str) -> tuple[int, int] | None:
+    """Optional preferred clock window ``[start_hour, end_hour]`` (whole hours 0–24; end < start wraps midnight)."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) != 2:
+        raise ApiError(422, "invalid_window", f"'{field}' must be a list of two hours [start, end].")
+    hours: list[int] = []
+    for part in value:
+        if isinstance(part, bool):
+            raise ApiError(422, "invalid_window", f"'{field}' hours must be numbers.")
+        hour = parse_float(part, field, 0, 24)
+        if hour is None or not hour.is_integer():
+            raise ApiError(422, "invalid_window", f"'{field}' hours must be whole numbers between 0 and 24.")
+        hours.append(int(hour))
+    start, end = hours
+    if start % 24 == end % 24 and not (start == 0 and end == 24):
+        raise ApiError(422, "invalid_window", f"'{field}' must not start and end at the same hour.")
+    return start, end
+
+
+def validate_plan_activities(raw: Any) -> list[PlanActivityRequest]:
+    """
+    Validate the day-planner activity list.
+
+    Each item is ``{"id": <allow-listed id>, "enabled"?: bool, "window"?: [start, end]}``. Disabled
+    items are dropped; ids must be unique; at most MAX_PLAN_ACTIVITIES items. A missing list means
+    "plan every activity with its default window".
+    """
+    if raw is None:
+        return [{"id": activity_id, "window": None} for activity_id in ACTIVITY_IDS]
+    if not isinstance(raw, list):
+        raise ApiError(422, "invalid_field", "'activities' must be a list.")
+    if len(raw) > MAX_PLAN_ACTIVITIES:
+        raise ApiError(422, "too_many_activities", f"'activities' accepts at most {MAX_PLAN_ACTIVITIES} items.")
+    out: list[PlanActivityRequest] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise ApiError(422, "invalid_field", "Each activity must be an object.")
+        if item.get("id") in (None, ""):
+            raise ApiError(422, "missing_field", "'activities[].id' is required.")
+        activity_id = parse_enum(item.get("id"), "activities[].id", ACTIVITY_IDS, "")
+        if activity_id in seen:
+            raise ApiError(422, "duplicate_activity", f"Activity '{activity_id}' is listed more than once.")
+        seen.add(activity_id)
+        window = _parse_plan_window(item.get("window"), f"{activity_id}.window")
+        if parse_bool(item.get("enabled"), "activities[].enabled", True):
+            out.append({"id": activity_id, "window": window})
+    return out
 
 
 def validate_tracker_action(body: Mapping[str, Any]) -> TrackerAction:

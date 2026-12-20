@@ -1,9 +1,10 @@
+import { BarChart3 } from 'lucide-react';
 import type { CityComparison } from '../../types/air';
 import { useCompareCities } from '../../hooks/useCompareCities';
 import { AQI_BG, AQI_TEXT, aqiLevel } from '../../utils/aqi';
 import { DataTableDetails } from '../DataTableDetails';
 import { ErrorAlert } from '../ErrorAlert';
-import { Card, Skeleton } from '../ui';
+import { Card, EmptyState, Skeleton } from '../ui';
 
 interface CompareCitiesProps {
   currentCity: string;
@@ -23,8 +24,8 @@ function CityRow({ city, current, onSelect }: { city: CityComparison; current: b
           current ? 'border-accent bg-accent/5' : 'border-transparent hover:bg-raised'
         }`}
       >
-        <span className="flex items-baseline justify-between gap-3">
-          <span className="min-w-0 truncate text-sm font-medium text-ink">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <span className="min-w-0 break-words text-sm font-medium text-ink">
             {city.name}
             {city.country && <span className="text-muted font-normal">, {city.country}</span>}
           </span>
@@ -73,9 +74,11 @@ export function CompareCities({ currentCity, onSelectCity }: CompareCitiesProps)
           ))}
         </div>
       ) : data.cities.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
-          No comparison data available right now.
-        </p>
+        <EmptyState icon={BarChart3} message="No comparison data available right now. Try again in a few minutes." action={
+          <button type="button" onClick={retry} className="btn-secondary">
+            Retry
+          </button>
+        } />
       ) : (
         <>
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">

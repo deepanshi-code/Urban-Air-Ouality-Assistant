@@ -1,4 +1,5 @@
 import type { AirQualityData } from '../../types/air';
+import { formatNumber } from '../../utils/format';
 import { Card } from '../ui';
 
 /** Each pollutant against its WHO 2021 guideline; the guideline sits at 25% of the bar. */
@@ -18,13 +19,13 @@ export function PollutantsCard({ airData }: { airData: AirQualityData }) {
               <div className="flex items-baseline justify-between gap-2">
                 <h4 className="text-sm font-medium text-ink">{pol.name}</h4>
                 <span className={`badge ${over ? 'bg-aqi-unhealthy/10 text-aqi-unhealthy' : 'bg-aqi-good/10 text-aqi-good'}`}>
-                  {pol.who_multiple}× · {over ? 'Above' : 'Within'} limit
+                  {formatNumber(pol.who_multiple)}× · {over ? 'Above' : 'Within'} limit
                 </span>
               </div>
               <p className="mt-1 num">
-                <span className="text-2xl font-semibold tracking-tight text-ink">{pol.value}</span>{' '}
+                <span className="text-2xl font-semibold tracking-tight text-ink">{formatNumber(pol.value)}</span>{' '}
                 <span className="text-xs text-muted">
-                  {pol.unit} · limit {pol.who_limit}
+                  {pol.unit} · limit {formatNumber(pol.who_limit)}
                 </span>
               </p>
               <div aria-hidden="true" className="relative mt-2 h-1.5 rounded-full bg-raised">

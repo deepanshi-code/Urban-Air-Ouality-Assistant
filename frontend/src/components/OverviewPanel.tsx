@@ -10,6 +10,7 @@ import { ForecastChart } from './ForecastChart';
 import { CompareCities } from './overview/CompareCities';
 import { CurrentConditions } from './overview/CurrentConditions';
 import { DailyBriefing } from './overview/DailyBriefing';
+import { DayPlanner } from './overview/DayPlanner';
 import { PollutantsCard } from './overview/PollutantsCard';
 import { TodaySuggestions } from './overview/TodaySuggestions';
 import { Card } from './ui';
@@ -27,7 +28,7 @@ interface OverviewPanelProps {
   onSelectCity: (name: string) => void;
 }
 
-/** Overview tab: briefing, current conditions, suggestions, forecast, pollutants and city comparison. */
+/** Overview tab: briefing, day planner, current conditions, suggestions, forecast, pollutants and city comparison. */
 export function OverviewPanel({
   airData,
   recs,
@@ -50,6 +51,8 @@ export function OverviewPanel({
         language={language}
         onLanguageChange={onLanguageChange}
       />
+
+      <DayPlanner location={airData.location} profile={profile} />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <CurrentConditions airData={airData} />

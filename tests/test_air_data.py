@@ -71,7 +71,7 @@ async def test_offline_fallback_uses_calibrated_preset() -> None:
     assert data["location"]["name"] == "New Delhi"
     assert len(data["pollutants"]) == 6
     assert len(data["ml_forecast"]["trajectory"]) == 24
-    assert data["current"]["category"] == "Very Poor"
+    assert data["current"]["category"] == "Very Unhealthy"
 
 
 async def test_results_are_cached() -> None:
@@ -129,7 +129,7 @@ def test_find_curated_city_by_name_and_coordinates() -> None:
         (90, "Moderate"),
         (140, "Unhealthy for Sensitive Groups"),
         (190, "Unhealthy"),
-        (250, "Very Poor"),
+        (250, "Very Unhealthy"),
         (420, "Hazardous"),
     ],
 )

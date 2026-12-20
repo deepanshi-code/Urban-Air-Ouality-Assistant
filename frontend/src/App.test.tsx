@@ -17,6 +17,7 @@ import {
   trackerFixture,
   whatIfFixture,
 } from './test/helpers';
+import { planFixture } from './test/planFixture';
 
 function mockBackend(overrides: Record<string, unknown> = {}) {
   return mockFetch({
@@ -29,6 +30,7 @@ function mockBackend(overrides: Record<string, unknown> = {}) {
     'GET /api/community/reports': { reports: [] },
     'POST /api/what-if': whatIfFixture,
     'POST /api/briefing': briefingFixture,
+    'POST /api/plan': planFixture,
     'GET /api/compare': compareFixture,
     ...overrides,
   });

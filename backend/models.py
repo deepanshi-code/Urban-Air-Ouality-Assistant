@@ -278,6 +278,68 @@ class WhatIfResult(IndoorSimulation):
     choice_explanations: list[ChoiceExplanation]
 
 
+# --------------------------------------------------------------------------- day planner
+
+
+class PlanActivityRequest(TypedDict):
+    """A validated activity to schedule: allow-listed id plus an optional preferred clock window."""
+
+    id: str
+    window: tuple[int, int] | None
+
+
+class PlannedActivity(TypedDict):
+    """One scheduled activity with its modelled inhaled dose versus the worst time in its window."""
+
+    id: str
+    label: str
+    start: str
+    end: str
+    day: Literal["today", "tomorrow"]
+    duration_min: int
+    forecast_aqi: int
+    forecast_pm25: float
+    aqi_category: str
+    dose_ug: float
+    worst_time: str
+    worst_dose_ug: float
+    dose_saved_pct: int
+    overlaps: bool
+    tip: str
+
+
+class PlanTimelineHour(TypedDict):
+    """One forecast hour of the plan timeline with the activities scheduled in it."""
+
+    hour: int
+    time_label: str
+    aqi: int
+    aqi_category: str
+    activity_ids: list[str]
+
+
+class PlanAssumption(TypedDict):
+    """A labelled figure used by the planner (see docs/ASSUMPTIONS.md)."""
+
+    label: str
+    value: str
+    status: Literal["Sourced", "Modelled", "Assumption"]
+
+
+class DayPlan(TypedDict):
+    """Response of POST /api/plan."""
+
+    city: str
+    data_source: str
+    sensitive_household: bool
+    activities: list[PlannedActivity]
+    total_dose_ug: float
+    total_worst_dose_ug: float
+    total_dose_saved_pct: int
+    timeline: list[PlanTimelineHour]
+    assumptions: list[PlanAssumption]
+
+
 class FeatureImportance(TypedDict):
     """One feature's share of the gradient-boosting model's importance."""
 
@@ -299,6 +361,42 @@ class HorizonError(TypedDict):
     horizon_h: int
     model_mae_ugm3: float
     persistence_mae_ugm3: float
+
+
+class BenchmarkMethod(TypedDict):
+    """Test-window scores of the model or one baseline (see docs/BENCHMARK.md)."""
+
+    key: str
+    label: str
+    mae_ugm3: float
+    rmse_ugm3: float
+    r2_score: float
+    bias_ugm3: float  # mean of forecast - observed
+    aqi_category_accuracy: float  # share of forecasts in the observed US-EPA AQI category
+
+
+class BenchmarkHorizon(TypedDict):
+    """Model skill at one lead time against persistence and the best baseline at that lead time."""
+
+    horizon_h: int
+    blend_weight: float  # weight on the gradient-boosting model (1 - weight on persistence)
+    model_mae_ugm3: float
+    persistence_mae_ugm3: float
+    best_baseline: str
+    best_baseline_mae_ugm3: float
+    skill_vs_persistence: float
+    skill_vs_best_baseline: float
+
+
+class BenchmarkSummary(TypedDict):
+    """Compact benchmark served in the model card; the full report is backend/data/training/benchmark.json."""
+
+    methods: list[BenchmarkMethod]
+    horizons: list[BenchmarkHorizon]
+    best_baseline: str
+    skill_vs_best_baseline: float
+    blend_note: str
+    protocol: str
 
 
 class DateRange(TypedDict):
@@ -342,6 +440,7 @@ class ModelExplainability(TypedDict):
     baseline: ErrorMetrics
     skill_vs_persistence: float
     mae_by_horizon: list[HorizonError]
+    benchmark: BenchmarkSummary | None  # None in synthetic fallback mode
 
 
 # --------------------------------------------------------------------------- assistant

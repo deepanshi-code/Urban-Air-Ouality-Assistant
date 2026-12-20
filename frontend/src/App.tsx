@@ -13,6 +13,7 @@ import { ErrorAlert } from './components/ErrorAlert';
 import { AppHeader } from './components/layout/AppHeader';
 import { LocationBar } from './components/layout/LocationBar';
 import { SetupPrompt } from './components/layout/SetupPrompt';
+import { AppFooter } from './components/layout/AppFooter';
 import { OverviewPanel } from './components/OverviewPanel';
 import { ProfileModal } from './components/ProfileModal';
 import { panelDomId, tabDomId, type TabItem } from './components/TabNav';
@@ -161,6 +162,7 @@ export default function App() {
             reports={reports}
             onAddReport={city.addReport}
             onUpvote={city.upvoteReport}
+            onOpenRoutines={() => setActiveTab('routines')}
           />
         );
       case 'ml-lab':
@@ -234,12 +236,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-line">
-        <p className="max-w-7xl mx-auto px-4 sm:px-6 py-5 text-xs text-muted">
-          Air quality data from Open-Meteo. Guidance is informational and not a substitute for medical advice.
-          {genai?.enabled ? ` Conversational AI by Google Gemini (${genai.model}).` : ''}
-        </p>
-      </footer>
+      <AppFooter genai={genai} />
 
       <ProfileModal
         open={profileModalOpen}

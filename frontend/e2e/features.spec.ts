@@ -25,8 +25,8 @@ test('the what-if simulator recalculates the inhaled dose when a choice changes'
   await openDashboard(page);
   const panel = await openTab(page, 'Choice Simulator');
 
-  // Hint under "Lung dose reduction": "<baseline> → <scenario> µg/day".
-  const dose = panel.getByText(/→ [\d.]+ µg\/day$/);
+  // Hint under "Lung dose reduction": "<baseline> → <scenario> µg/day" (thousands separated, e.g. "1,698").
+  const dose = panel.getByText(/→ [\d.,]+ µg\/day$/);
   await expect(dose).toBeVisible();
   const before = (await dose.textContent()) ?? '';
 
@@ -36,7 +36,7 @@ test('the what-if simulator recalculates the inhaled dose when a choice changes'
   await expect(masking.getByRole('radio', { name: 'No mask' })).toHaveAttribute('aria-checked', 'true');
 
   await expect(dose).not.toHaveText(before);
-  const scenario = (text: string) => Number(/→ ([\d.]+)/.exec(text)?.[1]);
+  const scenario = (text: string) => Number(/→ ([\d.,]+)/.exec(text)?.[1].replace(/,/g, ''));
   // Dropping the N95 must increase the modelled daily dose.
   expect(scenario((await dose.textContent()) ?? '')).toBeGreaterThan(scenario(before));
 });

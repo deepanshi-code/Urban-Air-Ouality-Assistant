@@ -25,6 +25,7 @@ from backend.services.cities import preset_names
 from backend.services.compare import compare_cities
 from backend.services.impact_engine import build_recommendations, run_what_if_simulation
 from backend.services.moderation import ensure_not_duplicate
+from backend.services.planner import build_day_plan
 from backend.validation import (
     LocationQuery,
     clean_text,
@@ -36,6 +37,7 @@ from backend.validation import (
     validate_chat,
     validate_choices,
     validate_language,
+    validate_plan_activities,
     validate_profile,
     validate_report,
     validate_tracker_action,
@@ -109,6 +111,18 @@ async def recommendations_endpoint(request: Request) -> JSONResponse:
     air_data = await _air_data_for(parse_location(body.get("location")))
     profile = await _profile_for(client_id, body.get("profile"))
     return JSONResponse(build_recommendations(air_data, profile))
+
+
+@rate_limited(general_limiter)
+async def plan_endpoint(request: Request) -> JSONResponse:
+    """Schedule the household's activities into the cleanest forecast hours, with the dose each choice saves."""
+    body = await read_json(request, settings.max_body_bytes)
+    client_id = parse_client_id(request.headers.get("x-client-id"))
+    activities = validate_plan_activities(body.get("activities"))
+    location = parse_location(body.get("location"))
+    profile = await _profile_for(client_id, body.get("profile"))
+    air_data = await _air_data_for(location)
+    return JSONResponse(build_day_plan(air_data, profile, activities))
 
 
 @rate_limited(general_limiter)
@@ -205,6 +219,7 @@ API_ROUTES: list[Route] = [
     Route("/api/compare", compare_endpoint, methods=["GET"]),
     Route("/api/recommendations", recommendations_endpoint, methods=["POST"]),
     Route("/api/briefing", briefing_endpoint, methods=["POST"]),
+    Route("/api/plan", plan_endpoint, methods=["POST"]),
     Route("/api/what-if", what_if_endpoint, methods=["POST"]),
     Route("/api/chat", chat_endpoint, methods=["POST"]),
     Route("/api/ml/explain", ml_explain_endpoint, methods=["GET"]),

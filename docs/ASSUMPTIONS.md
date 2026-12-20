@@ -48,6 +48,8 @@ Guidance is informational and **not medical advice**.
 | Real-world mask protection in the simulator | N95 ≈ 92% (allows for imperfect fit), surgical ≈ 38% | Certification is ≥ 95% for N95; fit leakage lowers real protection |
 | Commute CO₂ avoided | ≈ 24.5 kg CO₂e/week ≈ 120 km of average petrol-car driving replaced | Depends on car, distance and occupancy |
 | Money saved | Fuel/parking estimates, e.g. ≈ $65/month for the car → metro switch | Rough, location-dependent; shown in USD for consistency |
+| Day planner breathing rate | 0.5 m³/h at rest; multipliers rest ×1 (airing out, cooking), walking ×2 (school run, errands), exercise ×3 | Planner dose = Σ hourly forecast PM2.5 × hours × rate × multiplier, using outdoor PM2.5 for every activity (for indoor ones it stands for the outdoor air let in; cooking smoke is not counted). "x% less smoke" compares the chosen hour with the worst hour in the same window. Activities are placed greedily (most to gain first) and avoid each other's hours where possible. |
+| Day planner advice thresholds | N95 / move exercise indoors above AQI 150, keep windows shut above AQI 100; one band stricter (100 / 50) for households with children, elderly members or asthma | |
 | Other behavioural figures in recommendation text (cabin recirculation, side-street routes, exercise breathing rate, incense/candle spikes, cold-start emissions, gas-stove NO₂ reduction) | Ranges stated in the text | Directionally supported by public-health guidance; exact percentages vary by study and situation |
 
 ## Known limitations

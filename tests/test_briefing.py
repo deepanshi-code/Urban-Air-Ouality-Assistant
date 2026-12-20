@@ -79,7 +79,7 @@ async def test_local_briefing_shape(delhi) -> None:
 
 
 async def test_local_briefing_action_count_follows_risk(delhi) -> None:
-    severe = local_briefing(delhi, {})  # New Delhi preset is "Very Poor"
+    severe = local_briefing(delhi, {})  # New Delhi preset is "Very Unhealthy" (EPA term for AQI 201-300)
     assert severe["risk_level"] == "severe" and len(severe["actions"]) == 4
     clean = copy.deepcopy(delhi)
     clean["current"]["us_aqi"] = 40
