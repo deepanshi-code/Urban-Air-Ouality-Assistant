@@ -460,12 +460,22 @@ async def warm_up(settings: Settings) -> str | None:
         loop = asyncio.get_running_loop()
         discovered = await discover_models(client)
         candidates = available_models(settings.gemini_model, discovered=discovered)[:WARMUP_MAX_MODELS]
-        results = await asyncio.gather(*(_probe_model(client, m, loop) for m in candidates))
-        working = [r for r in results if r is not None]
-        if not working:
+        probes = [asyncio.create_task(_probe_model(client, m, loop)) for m in candidates]
+        winner: tuple[str, int, float] | None = None
+        try:
+            # The first probe to succeed is by definition the fastest; stop there and save quota.
+            for finished in asyncio.as_completed(probes):
+                result = await finished
+                if result is not None:
+                    winner = result
+                    break
+        finally:
+            for probe in probes:
+                probe.cancel()
+        if winner is None:
             logger.warning("Gemini warm-up: no model answered; the request-time fallback chain still applies.")
             return None
-        model, variant, seconds = min(working, key=lambda r: r[2])
+        model, variant, seconds = winner
         _last_good_model = model
         _preferred_variant[model] = variant
         logger.info("Gemini warm-up: %s answered fastest (%.1fs); using it first.", model, seconds)

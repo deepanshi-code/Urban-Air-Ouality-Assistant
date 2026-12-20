@@ -561,3 +561,21 @@ async def test_requests_wait_for_a_running_warm_up(monkeypatch) -> None:
 
 async def test_await_warm_up_is_a_no_op_without_a_task() -> None:
     await gemini._await_warm_up(1.0)  # returns immediately, no error
+
+
+async def test_warm_up_stops_at_the_first_success(monkeypatch) -> None:
+    import asyncio
+    import time
+
+    async def generate(model, config):
+        if model == "gemini-flash-lite-latest":
+            return SimpleNamespace(text="OK")
+        await asyncio.sleep(5)  # slow models must not delay the warm-up
+        return SimpleNamespace(text="OK")
+
+    client, _ = _discovery_client([], generate)
+    monkeypatch.setattr(gemini, "get_genai_client", lambda _s: client)
+    started = time.monotonic()
+    chosen = await gemini.warm_up(Settings(gemini_api_key="k", gemini_model="gemini-flash-latest"))
+    assert chosen == "gemini-flash-lite-latest"
+    assert time.monotonic() - started < 2.0
