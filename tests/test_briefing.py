@@ -186,3 +186,27 @@ def test_briefing_endpoint_validation(client: TestClient, headers: dict[str, str
     assert bad_lang.json()["error"]["code"] == "invalid_choice"
     assert client.post("/api/briefing", json={"profile": {"home_type": "castle"}}, headers=headers).status_code == 422
     assert client.post("/api/briefing", json={}, headers=headers).status_code == 200  # all fields optional
+
+
+async def test_fallback_briefing_expires_quickly_so_gemini_can_recover(delhi, monkeypatch) -> None:
+    from backend.services.cache import TTLCache
+
+    calls: list[int] = []
+    gemini_result = {**briefing.local_briefing(delhi, {}, "en"), "generated_by": "gemini"}
+
+    async def flaky_gemini(*_args, **_kwargs):
+        calls.append(1)
+        return None if len(calls) == 1 else gemini_result  # first call: Gemini briefly unavailable
+
+    monkeypatch.setattr(briefing, "_gemini_briefing", flaky_gemini)
+    monkeypatch.setattr(briefing, "_fallback_cache", TTLCache(ttl_seconds=0))  # expire immediately
+    first = await briefing.generate_briefing(delhi, {}, "en", "city:new delhi", settings=KEYED)
+    second = await briefing.generate_briefing(delhi, {}, "en", "city:new delhi", settings=KEYED)
+    assert first["generated_by"] == "local"
+    assert second["generated_by"] == "gemini"  # recovered instead of being pinned to the fallback
+    third = await briefing.generate_briefing(delhi, {}, "en", "city:new delhi", settings=KEYED)
+    assert third is second and len(calls) == 2  # Gemini briefings stay cached
+
+
+def test_fallback_cache_is_shorter_than_gemini_cache() -> None:
+    assert briefing.FALLBACK_TTL_SECONDS < briefing.BRIEFING_TTL_SECONDS

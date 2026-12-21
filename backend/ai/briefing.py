@@ -30,12 +30,17 @@ MIN_ACTIONS, MAX_ACTIONS = 3, 4
 # Upper bounds on model-written text; anything longer is treated as an invalid response.
 _LIMITS = {"headline": 200, "summary": 900, "title": 140, "when": 80, "why": 400, "impact": 400}
 
+# Local fallbacks are cached only briefly: if Gemini was momentarily unavailable, visitors should get
+# the Gemini briefing again within a minute instead of being pinned to the fallback for ten.
+FALLBACK_TTL_SECONDS = 60
 _cache: TTLCache[Briefing] = TTLCache(ttl_seconds=BRIEFING_TTL_SECONDS)
+_fallback_cache: TTLCache[Briefing] = TTLCache(ttl_seconds=FALLBACK_TTL_SECONDS)
 
 
 def clear_cache() -> None:
     """Drop all cached briefings."""
     _cache.clear()
+    _fallback_cache.clear()
 
 
 def briefing_cache_key(location_key: str, profile: HouseholdProfile, language: Language) -> str:
@@ -130,12 +135,19 @@ async def generate_briefing(
     location_key: str,
     settings: Settings | None = None,
 ) -> Briefing:
-    """Return today's briefing (Gemini when configured and valid, else local), cached for 10 minutes."""
+    """
+    Return today's briefing: Gemini when configured and valid (cached 10 minutes), else the local
+    briefing (cached 1 minute, so a brief Gemini outage doesn't stick).
+    """
     key = briefing_cache_key(location_key, profile, language)
-    cached = _cache.get(key)
+    cached = _cache.get(key) or _fallback_cache.get(key)
     if cached is not None:
         return cached
     settings = settings or get_settings()
-    briefing = await _gemini_briefing(air_data, profile, language, settings) or local_briefing(air_data, profile, language)
-    _cache.set(key, briefing)
+    gemini_briefing = await _gemini_briefing(air_data, profile, language, settings)
+    if gemini_briefing is not None:
+        _cache.set(key, gemini_briefing)
+        return gemini_briefing
+    briefing = local_briefing(air_data, profile, language)
+    _fallback_cache.set(key, briefing)
     return briefing
